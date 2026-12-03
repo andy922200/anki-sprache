@@ -1,7 +1,8 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/i18n'
+import { useCardsStore } from '@/stores/cards.store'
 import type { CardDto } from '@/types/domain'
 
 const mocks = vi.hoisted(() => ({
@@ -59,9 +60,13 @@ async function pressRatingKey() {
   await flushPromises()
 }
 
+// A failed assertion must not leave its keyboard listener behind for the next case.
+enableAutoUnmount(afterEach)
+
 describe('ReviewPage keyboard shortcuts', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    useCardsStore().reset()
     vi.clearAllMocks()
     i18n.global.locale.value = 'en'
   })
@@ -118,5 +123,48 @@ describe('ReviewPage keyboard shortcuts', () => {
     await pressRatingKey()
 
     expect(mocks.postReview).not.toHaveBeenCalled()
+  })
+
+  it('reviews a card only once when rated again while saving', async () => {
+    const saving = deferred<void>()
+    mocks.getDue.mockResolvedValue([
+      readyCard,
+      { ...readyCard, id: 'c' },
+      { ...readyCard, id: 'd' },
+    ])
+    mocks.postReview.mockReturnValue(saving.promise)
+    mountReview()
+    await flushPromises()
+
+    await pressRatingKey()
+    await pressRatingKey()
+    saving.resolve()
+    await flushPromises()
+
+    expect(mocks.postReview).toHaveBeenCalledTimes(1)
+    expect(useCardsStore().CURRENT?.id).toBe('c')
+  })
+
+  it('ignores the auto-repeat of a held rating key', async () => {
+    mocks.getDue.mockResolvedValue([readyCard])
+    mountReview()
+    await flushPromises()
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '3', repeat: true }))
+    await flushPromises()
+
+    expect(mocks.postReview).not.toHaveBeenCalled()
+  })
+
+  it('accepts another rating after a save fails', async () => {
+    mocks.getDue.mockResolvedValue([readyCard])
+    mocks.postReview.mockRejectedValueOnce(new Error('offline'))
+    mountReview()
+    await flushPromises()
+
+    await pressRatingKey()
+    await pressRatingKey()
+
+    expect(mocks.postReview).toHaveBeenCalledTimes(2)
   })
 })

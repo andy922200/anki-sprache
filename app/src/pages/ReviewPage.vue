@@ -21,6 +21,8 @@ const { t } = useI18n()
 
 // Work still pending when the page is left must not carry on: no listener, no LLM requests.
 let hasLeft = false
+// A second press while the first rating is saving would review the same card twice.
+let isSaving = false
 
 const mode = computed<ReviewMode>(() =>
   route.query.mode === 'choice' ? 'MULTIPLE_CHOICE' : 'FLIP',
@@ -60,7 +62,8 @@ const needsSetup = computed(
 )
 
 async function rate(rating: FsrsRating) {
-  if (!cards.CURRENT || blocked.value) return
+  if (isSaving || !cards.CURRENT || blocked.value) return
+  isSaving = true
   const elapsed = Date.now() - startedAt.value
   // Idle past the limit (or a clock moved backwards) means the time is unreliable.
   const durationMs = elapsed < 0 || elapsed > MAX_REVIEW_DURATION_MS ? null : elapsed
@@ -72,6 +75,8 @@ async function rate(rating: FsrsRating) {
     startedAt.value = Date.now()
   } catch {
     ui.toast('error', t('review.saveFailed'))
+  } finally {
+    isSaving = false
   }
 }
 
@@ -85,7 +90,7 @@ async function retry() {
 }
 
 function onKey(e: KeyboardEvent) {
-  if (blocked.value) return
+  if (e.repeat || blocked.value) return
   if (mode.value === 'FLIP' || lastChoiceCorrect.value !== null) {
     if (e.key === '1') rate('AGAIN')
     if (e.key === '2') rate('HARD')
