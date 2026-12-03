@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { toastRequestError } from '@/composables/useAxios'
 import { useCardsStore } from '@/stores/cards.store'
 import { useUiStore } from '@/stores/ui.store'
 import type { FsrsRating, ReviewMode } from '@/types/domain'
@@ -55,8 +56,9 @@ async function start() {
       // previous session — treat that the same as empty and refetch.
       await cards.loadDue()
     }
-  } catch {
+  } catch (err) {
     loadFailed.value = true
+    if (!hasLeft) toastRequestError(err)
     return
   }
   if (hasLeft) return

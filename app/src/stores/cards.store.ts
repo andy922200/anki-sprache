@@ -3,6 +3,7 @@ import axios from 'axios'
 import type { CardDto, FsrsRating, ReviewMode } from '@/types/domain'
 import * as cardsApi from '@/api/cards.api'
 import * as reviewsApi from '@/api/reviews.api'
+import { toastRequestError } from '@/composables/useAxios'
 import { i18n } from '@/i18n'
 import { useUiStore } from '@/stores/ui.store'
 
@@ -61,7 +62,8 @@ export const useCardsStore = defineStore('cards', {
       this.practiceMode = false
       this.llmErrorKey = null
       try {
-        this.queue = await cardsApi.getDue()
+        // The review page reports the failure, if it is still open by then.
+        this.queue = await cardsApi.getDue({ skipErrorToast: true })
         this.cursor = 0
       } finally {
         this.loading = false
@@ -72,7 +74,7 @@ export const useCardsStore = defineStore('cards', {
       this.practiceMode = true
       this.llmErrorKey = null
       try {
-        this.queue = await cardsApi.getToday()
+        this.queue = await cardsApi.getToday({ skipErrorToast: true })
         this.cursor = 0
       } finally {
         this.loading = false
@@ -167,8 +169,9 @@ export const useCardsStore = defineStore('cards', {
       const [code = '', detail = ''] = message.split(':')
       const key = LLM_ERROR_KEYS[code]
       if (!key) {
-        // Not LLM-origin (our own 429, 5xx, network): the axios interceptor already toasted.
+        // Not LLM-origin (our own 429, 5xx, network).
         this.llmErrorKey = res?.status === 429 ? 'errors.tooManyRequests' : 'errors.serverError'
+        toastRequestError(err)
         return
       }
       this.llmErrorKey = key

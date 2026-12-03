@@ -8,6 +8,9 @@ import { useAuthStore } from '@/stores/auth.store'
 import { useUiStore } from '@/stores/ui.store'
 import { i18n } from '@/i18n'
 
+// skipErrorToast: the caller reports the failure itself, and only while someone is still waiting.
+export type ApiRequestConfig = AxiosRequestConfig & { skipErrorToast?: boolean }
+
 const instance: AxiosInstance = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL,
   withCredentials: true,
@@ -27,6 +30,20 @@ async function refreshAccessToken(): Promise<string> {
   return res.data.accessToken
 }
 
+export function toastRequestError(error: unknown): void {
+  if (!axios.isAxiosError(error)) return
+  const ui = useUiStore()
+  const status = error.response?.status
+  const tr = i18n.global.t
+  if (status === 429) {
+    ui.toast('error', tr('errors.tooManyRequests'))
+  } else if (status && status >= 500) {
+    ui.toast('error', tr('errors.serverError'))
+  } else if (!error.response) {
+    ui.toast('error', tr('errors.networkError'))
+  }
+}
+
 instance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const auth = useAuthStore()
   if (auth.accessToken) {
@@ -35,12 +52,11 @@ instance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   return config
 })
 
-type RetryableConfig = AxiosRequestConfig & { _retry?: boolean }
+type RetryableConfig = ApiRequestConfig & { _retry?: boolean }
 
 instance.interceptors.response.use(
   (r) => r,
   async (error: AxiosError) => {
-    const ui = useUiStore()
     const auth = useAuthStore()
     const original = error.config as RetryableConfig | undefined
 
@@ -64,15 +80,7 @@ instance.interceptors.response.use(
       }
     }
 
-    const status = error.response?.status
-    const tr = i18n.global.t
-    if (status === 429) {
-      ui.toast('error', tr('errors.tooManyRequests'))
-    } else if (status && status >= 500) {
-      ui.toast('error', tr('errors.serverError'))
-    } else if (!error.response) {
-      ui.toast('error', tr('errors.networkError'))
-    }
+    if (!original?.skipErrorToast) toastRequestError(error)
     return Promise.reject(error)
   },
 )
