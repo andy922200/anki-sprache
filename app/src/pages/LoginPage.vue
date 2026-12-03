@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth.store'
 import { useUiStore } from '@/stores/ui.store'
 import * as authApi from '@/api/auth.api'
+import { loadGoogleIdentity } from '@/utils/googleIdentity'
 import AppCard from '@/components/common/AppCard.vue'
 import ThemeToggle from '@/components/common/ThemeToggle.vue'
 
@@ -17,12 +18,15 @@ const { t } = useI18n()
 const buttonEl = ref<HTMLDivElement | null>(null)
 const loading = ref(false)
 
-onMounted(() => {
-  if (!window.google?.accounts?.id) {
+onMounted(async () => {
+  const googleId = await loadGoogleIdentity()
+  // The page was left while the script was still loading.
+  if (!buttonEl.value) return
+  if (!googleId) {
     ui.toast('error', t('login.scriptNotLoaded'))
     return
   }
-  window.google.accounts.id.initialize({
+  googleId.initialize({
     client_id: import.meta.env.VITE_GOOGLE_CLIENT_ID,
     callback: async (response: google.accounts.id.CredentialResponse) => {
       if (!response.credential) return
@@ -40,15 +44,13 @@ onMounted(() => {
       }
     },
   })
-  if (buttonEl.value) {
-    window.google.accounts.id.renderButton(buttonEl.value, {
-      type: 'standard',
-      theme: 'outline',
-      size: 'large',
-      shape: 'pill',
-      width: 280,
-    })
-  }
+  googleId.renderButton(buttonEl.value, {
+    type: 'standard',
+    theme: 'outline',
+    size: 'large',
+    shape: 'pill',
+    width: 280,
+  })
 })
 </script>
 

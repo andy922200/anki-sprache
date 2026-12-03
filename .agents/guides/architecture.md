@@ -49,7 +49,7 @@ anki-sprache/
 │       ├── i18n/locales/   # en.json、zh-TW.json
 │       ├── router/         # 路由 + 守衛
 │       ├── types/          # domain DTO
-│       └── utils/          # gender.ts：依語言挑冠詞（德文 der/die/das、葡文 o/a）
+│       └── utils/          # gender.ts（依語言挑冠詞：德文 der/die/das、葡文 o/a）、googleIdentity.ts
 ├── server/                 # Fastify API + BullMQ worker
 │   ├── prisma.config.ts    # Prisma 7 設定檔（datasource URL、migrations、seed）
 │   ├── src/

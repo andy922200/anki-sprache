@@ -6,7 +6,7 @@
 
 ## 認證流程
 
-1. 前端透過 GIS（`https://accounts.google.com/gsi/client`）取得 ID Token。
+1. 前端透過 GIS（`https://accounts.google.com/gsi/client`）取得 ID Token；腳本由登入頁掛載時經 `app/src/utils/googleIdentity.ts` 動態載入，不寫在 `index.html`。
 2. `POST /auth/google` 帶 idToken → 後端 `google-auth-library` 以 `audience: GOOGLE_CLIENT_ID` 驗簽，並檢查 `payload.email_verified === true`。
 3. 首次登入於交易內建立 `User` + `OAuthAccount` + `UserSettings`。
 4. 簽發 access token（Authorization header）+ refresh token（httpOnly cookie）。
