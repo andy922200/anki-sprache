@@ -10,6 +10,7 @@ import FlipCard from '@/components/cards/FlipCard.vue'
 import MultipleChoice from '@/components/cards/MultipleChoice.vue'
 import RatingButtons from '@/components/cards/RatingButtons.vue'
 import AppButton from '@/components/common/AppButton.vue'
+import AppSpinner from '@/components/common/AppSpinner.vue'
 
 // Keep in sync with MAX_REVIEW_DURATION_MS in server/src/config/limits.config.ts.
 const MAX_REVIEW_DURATION_MS = 10 * 60000
@@ -134,7 +135,7 @@ const distractors = computed(() =>
 <template>
   <div class="mx-auto flex max-w-3xl flex-col items-center gap-6 p-4 pt-10 md:p-6">
     <div v-if="view === 'loading' || view === 'preparing'" class="flex flex-col items-center gap-3">
-      <span class="spinner" aria-hidden="true" />
+      <AppSpinner aria-hidden="true" />
       <p class="text-ink-muted">
         {{ t(view === 'loading' ? 'common.loading' : 'review.preparing') }}
       </p>
@@ -185,21 +186,3 @@ const distractors = computed(() =>
     </div>
   </div>
 </template>
-
-<style lang="scss" scoped>
-.spinner {
-  display: inline-block;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 3px solid currentColor;
-  border-top-color: transparent;
-  color: var(--color-brand-500);
-  animation: spin 0.9s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-</style>
