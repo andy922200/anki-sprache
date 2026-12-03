@@ -131,7 +131,7 @@ function fmtTime(iso: string) {
         <li
           v-for="e in entries"
           :key="e.id"
-          class="flex flex-wrap items-baseline justify-between gap-2 py-3 px-2 -mx-2 cursor-pointer rounded transition hover:bg-brand-50 dark:hover:bg-surface-dark-hover"
+          class="flex flex-wrap items-baseline justify-between gap-2 py-3 px-2 -mx-2 cursor-pointer rounded transition hover:bg-brand-50 dark:hover:bg-surface-dark"
           role="button"
           tabindex="0"
           @click="openPreview(e.cardId)"
