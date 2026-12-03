@@ -37,6 +37,22 @@ pnpm monorepo：`app/`（Vue 3 SPA）+ `server/`（Fastify API + BullMQ worker�
 
 ---
 
+## 前端規範與專案例外
+
+改 `app/` 時套用 `vue-typescript-frontend` 與 `typescript-standards` 兩份 skill（`.agents/skills/`，symlink 指向本 repo 同層的 `agent-skills/`；找不到時先告知使用者，不憑記憶補規範）。**與下列條目衝突時以下列條目為準**，勿把例外「順手修正」成 skill 的寫法：
+
+- 勿把 store 檔改名為 `xxxStore.ts`、勿把 getter 改成 camelCase：沿用 `*.store.ts` 與 UPPER_SNAKE_CASE getter。
+- 勿引入 `unplugin-icons` 或其他 icon library：圖示用 Unicode emoji / 符號。
+- 勿使用 `sm:` 斷點。
+- `<style scoped>`（含 SCSS）只用於動畫 / transition、3D 翻牌與偽元素；一般排版與色彩一律 Tailwind。
+- 勿建立 `src/lib/`：純函式放 `src/utils/`。
+- 勿自行加入 `simple-import-sort`、`eslint-plugin-prettier`、jsdom、Testing Library 或 Playwright。測試沿用 Vitest + happy-dom；skill 要求的 E2E 以手動瀏覽器驗證代替（見 [`testing.md`](.agents/guides/testing.md)）。
+- `package.json` script 名沿用 `typecheck` / `test`，勿改成 skill 的命名。
+- 語言自稱（`English`、`繁體中文`）、品牌名 `Anki-Sprache` 與模型 ID 不走 i18n。
+- skill 的寫法要求（宣告順序、子元件拆分、template 條件鏈等）套用於新增與修改的程式，勿為此回頭重構既有檔案。
+
+---
+
 ## 絕對不要做
 
 - 勿將 Access Token 或任何 PII 寫入 `localStorage` / `sessionStorage`。

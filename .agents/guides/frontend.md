@@ -3,13 +3,16 @@
 > 用途：修改 `app/`（頁面、元件、Pinia store、i18n、Tailwind、路由）前閱讀。
 >
 > 相關：[code-style.md](./code-style.md)、[backend.md](./backend.md)、[security.md](./security.md)
+>
+> 通用 Vue 規範由 `vue-typescript-frontend` skill 提供，本專案的例外見 [AGENTS.md](../../AGENTS.md)「前端規範與專案例外」；本檔只寫專案專屬慣例。
 
 ## Vue 元件
 
 - 僅使用 `<script setup lang="ts">`；禁用 Options API。
 - props / emits 以泛型 `defineProps<T>()` / `defineEmits<T>()` 宣告。
-- 樣式採 Tailwind utility-first；必要時用 `<style scoped lang="scss">`。
-- 圖示統一使用 Unicode emoji（目前無引入 icon library）。
+- 樣式採 Tailwind utility-first；`<style scoped>` 只用於動畫 / transition、3D 翻牌與偽元素。
+- 圖示統一使用 Unicode emoji / 符號（目前無引入 icon library）。
+- 純函式放 `app/src/utils/`，依領域命名（例：`gender.ts`）。
 
 ## Tailwind 響應式斷點
 

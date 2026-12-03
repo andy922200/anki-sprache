@@ -33,6 +33,7 @@
 
 - `semi: false`、`singleQuote: true`、`trailingComma: 'all'`、`printWidth: 100`、`arrowParens: 'always'`、`endOfLine: 'lf'`
 - 根 `.prettierignore` 排除 `server/`、產物、lock file、`.env`，避免 Prettier 與 Biome 互踩
+- Prettier 只讀執行目錄的忽略檔，`pnpm --filter ./app format` 用的是 `app/.prettierignore`（排除 `dist/`、`coverage/`）
 
 **EditorConfig**（根 `.editorconfig`）：UTF-8、LF、2 空格縮排、保留最後換行、去除行尾空白（`.md` 除外）。
 
@@ -55,7 +56,8 @@
 
 | 類型 | 規則 | 範例 |
 |---|---|---|
-| 檔名 | kebab-case | `auth.routes.ts`、`use-theme.ts` |
+| 檔名 | kebab-case | `auth.routes.ts` |
+| Composable 檔 | `use` + PascalCase | `useTheme.ts`、`useAxios.ts` |
 | Vue 元件檔 | PascalCase | `AppButton.vue`、`FlipCard.vue` |
 | 類別 / 型別 / Interface | PascalCase | `UserDto`、`GenerateForUserInput` |
 | 變數 / 函式 | camelCase | `submitReview()`、`userId` |
