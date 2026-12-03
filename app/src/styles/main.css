@@ -27,6 +27,11 @@
   --radius-card: 1rem;
 }
 
+/* The light-mode value is only about 2:1 against the dark surfaces. */
+.dark {
+  --color-ink-muted: oklch(0.7 0.02 250);
+}
+
 html,
 body,
 #app {
