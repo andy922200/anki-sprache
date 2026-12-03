@@ -104,6 +104,7 @@ function onChoose(correct: boolean) {
 }
 
 async function retry() {
+  lastChoiceCorrect.value = null
   await cards.retryLlm(isChoice.value)
   startedAt.value = Date.now()
 }

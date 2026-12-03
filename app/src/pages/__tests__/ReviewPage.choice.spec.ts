@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/i18n'
 import { useCardsStore } from '@/stores/cards.store'
 import { useUiStore } from '@/stores/ui.store'
+import RatingButtons from '@/components/cards/RatingButtons.vue'
 import type { CardDto } from '@/types/domain'
 
 const mocks = vi.hoisted(() => ({
@@ -236,6 +237,34 @@ describe('ReviewPage multiple choice distractors', () => {
     await finish('d')
 
     expect(options(wrapper)).toEqual(['meaning-a', 'meaning-b', 'meaning-c', 'meaning-d'])
+  })
+
+  it('asks to answer again, without rating buttons, after retrying an answered question', async () => {
+    // b has a translation but no examples, so it is fetched in the background while a is open.
+    mocks.getDue.mockResolvedValue([
+      ready('a'),
+      { ...ready('b'), examples: [] },
+      ready('c'),
+      ready('d'),
+    ])
+    // RatingButtons stays real here: whether it is on screen is the point.
+    const wrapper = mount(ReviewPage, {
+      global: { plugins: [i18n], stubs: { AudioButton: true } },
+    })
+    await flushPromises()
+    await wrapper.find('li button').trigger('click')
+    expect(wrapper.findComponent(RatingButtons).exists()).toBe(true)
+    await requests[0]?.fail()
+
+    await wrapper.find('[role="alert"] button').trigger('click')
+    await flushPromises()
+    await finish('b')
+
+    expect(wrapper.findAll('li button')).toHaveLength(4)
+    expect(wrapper.findComponent(RatingButtons).exists()).toBe(false)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '3' }))
+    await flushPromises()
+    expect(mocks.postReview).not.toHaveBeenCalled()
   })
 
   it('does not let an old-language response into a queue loaded after a reset', async () => {
