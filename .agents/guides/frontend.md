@@ -55,7 +55,7 @@
 | `/` | `DashboardPage.vue` | 需登入 | — | 每日生成狀態（每 1.5 秒輪詢、最多 10 次，約 15 秒後請使用者重新整理）、LLM 設定檢查、今日目標與實際產生字數、今日卡片預覽、Flip / 選擇題 / 練習模式入口 | — |
 | `/review` | `ReviewPage.vue` | 需登入 | — | 複習介面；支援 FSRS 正式複習與 Practice 模式；快速鍵 1–4 評分、Space / Enter 翻面、P 播放單字發音 | `mode=FLIP\|choice`、`practice=true` |
 | `/logbook` | `LogbookPage.vue` | 需登入 | — | 複習紀錄分頁（每頁 50 筆），可按評分與模式篩選 | — |
-| `/settings` | `SettingsPage.vue` | 需登入 | `/settings/api-keys` | 個人資料、目標 / 母語、CEFR、每日新詞數、偏好 LLM Provider + Model、主題、UI 語系 | — |
+| `/settings` | `SettingsPage.vue` | 需登入 | `/settings/api-keys` | 個人資料、目標 / 母語、CEFR、每日新詞數、偏好 LLM Provider + Model、UI 語系（主題不在此頁，由頁首與登入頁的 `ThemeToggle` 切換） | — |
 | `/settings/api-keys` | `ApiKeysPage.vue` | 需登入 | —（Settings 子頁面） | OpenAI / Anthropic / Google API Key 管理；僅顯示 12 字元指紋；新增 / 取代 / 刪除 | — |
 | `/:pathMatch(.*)*` | `NotFoundPage.vue` | 公開 | — | 404 Fallback | — |
 

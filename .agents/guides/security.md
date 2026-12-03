@@ -88,4 +88,4 @@
   - `.env`、`server/.env`、`app/.env` 皆在 `.gitignore`；**不得** commit。
   - 範例值請一律使用 `change-me-*` 占位。
   - `JWT_*_SECRET` 與 `MASTER_KEY` 請以 `openssl` / `crypto.randomBytes(32)` 產生。
-- **前端存儲**：僅主題偏好會寫入 `localStorage`（key: `theme`）；任何 token 或 PII 都**不得**寫入。
+- **前端存儲**：`localStorage` 只寫入主題偏好（key: `theme`）與介面語系（key: `uiLanguage`）；任何 token 或 PII 都**不得**寫入。

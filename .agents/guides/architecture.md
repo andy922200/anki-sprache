@@ -45,7 +45,7 @@ anki-sprache/
 │       ├── components/     # layout / cards / common
 │       ├── stores/         # Pinia: auth / cards / settings / ui
 │       ├── api/            # 8 個 API client 模組
-│       ├── composables/    # useAxios / useTheme
+│       ├── composables/    # useAxios / useTheme / useTimezoneOptions
 │       ├── i18n/locales/   # en.json、zh-TW.json
 │       ├── router/         # 路由 + 守衛
 │       ├── types/          # domain DTO
