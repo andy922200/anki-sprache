@@ -13,17 +13,22 @@ const props = defineProps<Props>()
 const emit = defineEmits<{ choose: [correct: boolean] }>()
 
 const chosen = ref<string | null>(null)
+// Fixed per question: background prefetch refreshes the queue while a question is open.
+const optionIds = ref<string[]>([])
 
+// Looked up by id so that a translation arriving late still shows.
 const options = computed(() => {
-  const pool = [props.card, ...props.distractors.slice(0, 3)]
-  return shuffle(pool).map((c) => ({ id: c.id, translation: c.translation }))
+  const pool = [props.card, ...props.distractors]
+  return optionIds.value.flatMap((id) => pool.find((c) => c.id === id) ?? [])
 })
 
 watch(
   () => props.card.id,
   () => {
     chosen.value = null
+    optionIds.value = shuffle([props.card, ...props.distractors.slice(0, 3)]).map((c) => c.id)
   },
+  { immediate: true },
 )
 
 function pick(id: string) {
