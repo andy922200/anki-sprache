@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { useI18n } from 'vue-i18n'
 import { useUiStore, type ThemePref } from '@/stores/ui.store'
 
 const ui = useUiStore()
+const { t } = useI18n()
 
 const options: { value: ThemePref; label: string }[] = [
   { value: 'LIGHT', label: '☀' },
@@ -14,7 +16,7 @@ const options: { value: ThemePref; label: string }[] = [
   <div
     class="inline-flex rounded-lg bg-surface-muted p-0.5 dark:bg-surface-dark-muted"
     role="radiogroup"
-    aria-label="Theme"
+    :aria-label="t('settings.theme')"
   >
     <button
       v-for="opt in options"

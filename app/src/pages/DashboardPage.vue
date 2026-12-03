@@ -181,7 +181,7 @@ async function onGenerate(force = false) {
         ui.toast(
           'error',
           t('dashboard.generationFailed', {
-            error: finalStatus?.lastError ?? observedTransientError ?? 'unknown',
+            error: finalStatus?.lastError ?? observedTransientError ?? t('errors.unknown'),
           }),
         )
       } else {
@@ -203,7 +203,7 @@ async function onGenerate(force = false) {
       } else if (status) {
         ui.toast(
           'error',
-          t('dashboard.generationStatusError', { status, message: msg || 'server error' }),
+          t('dashboard.generationStatusError', { status, message: msg || t('errors.unknown') }),
         )
       } else {
         ui.toast('error', t('dashboard.generationNetworkError'))
@@ -212,7 +212,9 @@ async function onGenerate(force = false) {
     } else {
       ui.toast(
         'error',
-        t('dashboard.generationFailed', { error: err instanceof Error ? err.message : 'unknown' }),
+        t('dashboard.generationFailed', {
+          error: err instanceof Error ? err.message : t('errors.unknown'),
+        }),
       )
     }
   } finally {
@@ -273,10 +275,10 @@ async function onGenerateMore(count = topUpCount.value, fillShortfall = false) {
       } else if (msg.startsWith('LLM_API_KEY_MISSING')) {
         ui.toast('error', t('dashboard.addKey'))
       } else {
-        ui.toast('error', t('dashboard.generationFailed', { error: msg || 'error' }))
+        ui.toast('error', t('dashboard.generationFailed', { error: msg || t('errors.unknown') }))
       }
     } else {
-      ui.toast('error', t('dashboard.generationFailed', { error: 'unknown' }))
+      ui.toast('error', t('dashboard.generationFailed', { error: t('errors.unknown') }))
     }
   } finally {
     busy.value = false
@@ -293,7 +295,11 @@ async function onGenerateMore(count = topUpCount.value, fillShortfall = false) {
   <div class="mx-auto max-w-3xl p-4 md:p-6">
     <AppCard padding="lg" class="mb-6">
       <h1 class="text-2xl font-semibold">
-        {{ t('dashboard.greeting', { name: auth.user?.displayName ?? 'learner' }) }}
+        {{
+          t('dashboard.greeting', {
+            name: auth.user?.displayName ?? t('dashboard.defaultName'),
+          })
+        }}
       </h1>
       <p class="mt-1 text-sm text-ink-muted">
         {{ t('dashboard.target') }}:
