@@ -13,6 +13,8 @@ import AppButton from '@/components/common/AppButton.vue'
 // Keep in sync with MAX_REVIEW_DURATION_MS in server/src/config/limits.config.ts.
 const MAX_REVIEW_DURATION_MS = 10 * 60000
 
+type ReviewView = 'loading' | 'loadFailed' | 'llmError' | 'preparing' | 'card' | 'done'
+
 const route = useRoute()
 const router = useRouter()
 const cards = useCardsStore()
@@ -33,21 +35,38 @@ const isChoice = computed(() => mode.value === 'MULTIPLE_CHOICE')
 const startedAt = ref(Date.now())
 const lastChoiceCorrect = ref<boolean | null>(null)
 const flipCardRef = ref<InstanceType<typeof FlipCard> | null>(null)
+const loadFailed = ref(false)
 
-onMounted(async () => {
-  if (isPractice.value) {
-    await cards.loadToday()
-  } else if (!cards.CURRENT) {
-    // Queue may be non-empty but fully consumed (cursor past end) from a
-    // previous session — treat that the same as empty and refetch.
-    await cards.loadDue()
+const view = computed<ReviewView>(() => {
+  if (cards.loading) return 'loading'
+  if (loadFailed.value) return 'loadFailed'
+  if (cards.CURRENT && cards.llmErrorKey) return 'llmError'
+  if (cards.CURRENT && cards.ensuring) return 'preparing'
+  return cards.CURRENT ? 'card' : 'done'
+})
+
+async function start() {
+  loadFailed.value = false
+  try {
+    if (isPractice.value) {
+      await cards.loadToday()
+    } else if (!cards.CURRENT) {
+      // Queue may be non-empty but fully consumed (cursor past end) from a
+      // previous session — treat that the same as empty and refetch.
+      await cards.loadDue()
+    }
+  } catch {
+    loadFailed.value = true
+    return
   }
   if (hasLeft) return
   await cards.prepareCurrent(isChoice.value)
   if (hasLeft) return
   startedAt.value = Date.now()
   window.addEventListener('keydown', onKey)
-})
+}
+
+onMounted(start)
 onUnmounted(() => {
   hasLeft = true
   cards.cancelPrepare()
@@ -110,8 +129,18 @@ const distractors = computed(() =>
 
 <template>
   <div class="mx-auto flex max-w-3xl flex-col items-center gap-6 p-4 pt-10 md:p-6">
+    <div v-if="view === 'loading' || view === 'preparing'" class="flex flex-col items-center gap-3">
+      <span class="spinner" aria-hidden="true" />
+      <p class="text-ink-muted">
+        {{ t(view === 'loading' ? 'common.loading' : 'review.preparing') }}
+      </p>
+    </div>
+    <div v-else-if="view === 'loadFailed'" class="flex flex-col items-center gap-3" role="alert">
+      <p class="text-ink-muted">{{ t('review.loadFailed') }}</p>
+      <AppButton @click="start">{{ t('review.retry') }}</AppButton>
+    </div>
     <div
-      v-if="cards.CURRENT && cards.llmErrorKey"
+      v-else-if="view === 'llmError' && cards.llmErrorKey"
       class="flex flex-col items-center gap-3 text-center"
       role="alert"
     >
@@ -126,11 +155,10 @@ const distractors = computed(() =>
         </AppButton>
       </div>
     </div>
-    <div v-else-if="cards.CURRENT && cards.ensuring" class="flex flex-col items-center gap-3">
-      <span class="spinner" aria-hidden="true" />
-      <p class="text-ink-muted">{{ t('review.preparing') }}</p>
-    </div>
-    <div v-else-if="cards.CURRENT" class="flex w-full flex-col items-center gap-6">
+    <div
+      v-else-if="view === 'card' && cards.CURRENT"
+      class="flex w-full flex-col items-center gap-6"
+    >
       <p class="text-sm text-ink-muted">
         <span
           v-if="cards.practiceMode"

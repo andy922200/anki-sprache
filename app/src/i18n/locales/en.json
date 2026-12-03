@@ -71,6 +71,7 @@
     "allDone": "🎉 All done for now!",
     "comeBack": "Come back later for the next wave.",
     "backDashboard": "Back to dashboard",
+    "loadFailed": "Failed to load cards",
     "saveFailed": "Failed to save review",
     "practiceBadge": "Practice mode (no progress saved)",
     "retry": "Retry",

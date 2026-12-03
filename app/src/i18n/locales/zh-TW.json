@@ -71,6 +71,7 @@
     "allDone": "🎉 今日已完成！",
     "comeBack": "待會再回來繼續下一波。",
     "backDashboard": "返回今日",
+    "loadFailed": "載入卡片失敗",
     "saveFailed": "儲存複習紀錄失敗",
     "practiceBadge": "練習模式（不會更新進度）",
     "retry": "重試",
