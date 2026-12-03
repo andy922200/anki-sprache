@@ -72,10 +72,8 @@ function shuffle<T>(arr: T[]): T[] {
           :class="{
             'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40':
               chosen === opt.id && opt.id === card.id,
-            'border-red-500 bg-red-50 dark:bg-red-950/40':
-              chosen === opt.id && opt.id !== card.id,
-            'border-brand-100 dark:border-surface-dark-muted':
-              chosen !== opt.id,
+            'border-red-500 bg-red-50 dark:bg-red-950/40': chosen === opt.id && opt.id !== card.id,
+            'border-brand-100 dark:border-surface-dark-muted': chosen !== opt.id,
           }"
           :disabled="!!chosen"
           @click="pick(opt.id)"

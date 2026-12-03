@@ -1,0 +1,3 @@
+# Prettier 只讀執行目錄的忽略檔，根目錄 .prettierignore 對 app/ 的 scripts 無效
+dist/
+coverage/

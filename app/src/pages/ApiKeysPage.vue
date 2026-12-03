@@ -35,9 +35,7 @@ const primaryProvider = computed<LlmProvider | null>(
 const otherProviders = computed<LlmProvider[]>(() =>
   providers.filter((p) => p !== primaryProvider.value),
 )
-const othersWithKeys = computed(
-  () => otherProviders.value.filter((p) => current(p)).length,
-)
+const othersWithKeys = computed(() => otherProviders.value.filter((p) => current(p)).length)
 
 async function load() {
   keys.value = await keysApi.listKeys()
