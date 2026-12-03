@@ -59,23 +59,24 @@ export const useCardsStore = defineStore('cards', {
   actions: {
     async loadDue() {
       this.loading = true
-      this.practiceMode = false
       this.llmErrorKey = null
       try {
         // The review page reports the failure, if it is still open by then.
         this.queue = await cardsApi.getDue({ skipErrorToast: true })
         this.cursor = 0
+        // Switches together with the queue, so a failed load cannot relabel the old cards.
+        this.practiceMode = false
       } finally {
         this.loading = false
       }
     },
     async loadToday() {
       this.loading = true
-      this.practiceMode = true
       this.llmErrorKey = null
       try {
         this.queue = await cardsApi.getToday({ skipErrorToast: true })
         this.cursor = 0
+        this.practiceMode = true
       } finally {
         this.loading = false
       }

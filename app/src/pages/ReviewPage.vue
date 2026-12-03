@@ -51,9 +51,9 @@ async function start() {
   try {
     if (isPractice.value) {
       await cards.loadToday()
-    } else if (!cards.CURRENT) {
-      // Queue may be non-empty but fully consumed (cursor past end) from a
-      // previous session — treat that the same as empty and refetch.
+    } else if (cards.practiceMode || !cards.CURRENT) {
+      // A practice queue never counts: its ratings are not saved. A queue fully consumed
+      // (cursor past end) by a previous session is the same as an empty one.
       await cards.loadDue()
     }
   } catch (err) {
