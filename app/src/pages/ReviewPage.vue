@@ -71,6 +71,7 @@ async function start() {
 onMounted(start)
 onUnmounted(() => {
   hasLeft = true
+  cards.cancelLoad()
   cards.cancelPrepare()
   window.removeEventListener('keydown', onKey)
 })

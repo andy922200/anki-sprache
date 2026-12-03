@@ -39,6 +39,8 @@ const pendingEnsures = new Map<string, Promise<void>>()
 let prepareRun = 0
 // Bumped by reset(): a response requested before it belongs to the previous settings.
 let queueEpoch = 0
+// Bumped by every queue load and by cancelLoad(): only the latest load may touch the queue.
+let loadRun = 0
 
 const needsExamples = (c: CardDto): boolean =>
   !c.translation || c.examples.length === 0 || c.examples.some((e) => !e.translation)
@@ -58,28 +60,39 @@ export const useCardsStore = defineStore('cards', {
   },
   actions: {
     async loadDue() {
+      const run = ++loadRun
       this.loading = true
       this.llmErrorKey = null
       try {
         // The review page reports the failure, if it is still open by then.
-        this.queue = await cardsApi.getDue({ skipErrorToast: true })
+        const queue = await cardsApi.getDue({ skipErrorToast: true })
+        if (run !== loadRun) return
+        this.queue = queue
         this.cursor = 0
         // Switches together with the queue, so a failed load cannot relabel the old cards.
         this.practiceMode = false
       } finally {
-        this.loading = false
+        if (run === loadRun) this.loading = false
       }
     },
     async loadToday() {
+      const run = ++loadRun
       this.loading = true
       this.llmErrorKey = null
       try {
-        this.queue = await cardsApi.getToday({ skipErrorToast: true })
+        const queue = await cardsApi.getToday({ skipErrorToast: true })
+        if (run !== loadRun) return
+        this.queue = queue
         this.cursor = 0
         this.practiceMode = true
       } finally {
-        this.loading = false
+        if (run === loadRun) this.loading = false
       }
+    },
+    // Leaving the review: a queue still on its way must not replace what is shown later.
+    cancelLoad() {
+      loadRun++
+      this.loading = false
     },
     async submitReview(rating: FsrsRating, mode: ReviewMode, durationMs: number | null) {
       const card = this.CURRENT
@@ -179,6 +192,7 @@ export const useCardsStore = defineStore('cards', {
       useUiStore().toast('error', i18n.global.t(key, { provider: detail }), 6000)
     },
     reset() {
+      this.cancelLoad()
       this.cancelPrepare()
       queueEpoch++
       pendingEnsures.clear()
