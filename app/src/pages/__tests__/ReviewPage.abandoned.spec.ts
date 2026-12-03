@@ -129,6 +129,14 @@ describe('ReviewPage requests that fail', () => {
     expect(toasts()).toEqual([failure.toast])
   })
 
+  it.each(failures)('shows what the toast says when the examples hit $name', async (failure) => {
+    const wrapper = await openWaitingForExamples()
+
+    await requests[1]?.fail(failure.status)
+
+    expect(wrapper.find('[role="alert"] p').text()).toBe(failure.toast)
+  })
+
   it.each(failures)('says nothing when the due queue hits $name after leaving', async (failure) => {
     const wrapper = await openReview()
 

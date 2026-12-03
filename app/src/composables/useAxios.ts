@@ -30,18 +30,18 @@ async function refreshAccessToken(): Promise<string> {
   return res.data.accessToken
 }
 
-export function toastRequestError(error: unknown): void {
-  if (!axios.isAxiosError(error)) return
-  const ui = useUiStore()
+// i18n key for a failure of our own API or the network; null when the caller has to explain it.
+export function requestErrorKey(error: unknown): string | null {
+  if (!axios.isAxiosError(error)) return null
   const status = error.response?.status
-  const tr = i18n.global.t
-  if (status === 429) {
-    ui.toast('error', tr('errors.tooManyRequests'))
-  } else if (status && status >= 500) {
-    ui.toast('error', tr('errors.serverError'))
-  } else if (!error.response) {
-    ui.toast('error', tr('errors.networkError'))
-  }
+  if (status === 429) return 'errors.tooManyRequests'
+  if (status && status >= 500) return 'errors.serverError'
+  return error.response ? null : 'errors.networkError'
+}
+
+export function toastRequestError(error: unknown): void {
+  const key = requestErrorKey(error)
+  if (key) useUiStore().toast('error', i18n.global.t(key))
 }
 
 instance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
