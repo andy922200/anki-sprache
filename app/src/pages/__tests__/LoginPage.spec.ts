@@ -1,8 +1,9 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useTheme } from '@/composables/useTheme'
 import { i18n } from '@/i18n'
-import { useUiStore } from '@/stores/ui.store'
+import { type ThemePref, useUiStore } from '@/stores/ui.store'
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ query: {} }),
@@ -24,15 +25,29 @@ const mountLogin = () => mount(LoginPage, { global: { plugins: [i18n] } })
 
 const errorToasts = () => useUiStore().toasts.filter((toast) => toast.kind === 'error')
 
+const renderedThemes = () => renderButton.mock.calls.map(([, options]) => options.theme)
+
+async function setTheme(pref: ThemePref) {
+  useUiStore().setTheme(pref)
+  await flushPromises()
+}
+
 async function finishScript(outcome: 'load' | 'error') {
   if (outcome === 'load') defineGoogle()
   scripts.at(-1)?.dispatchEvent(new Event(outcome))
   await flushPromises()
 }
 
+// A page left mounted would keep redrawing its button when a later test switches theme.
+enableAutoUnmount(afterEach)
+
 describe('LoginPage Google button', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    localStorage.clear()
     setActivePinia(createPinia())
+    // App.vue does this in the real app: it keeps the page in step with the theme preference.
+    useTheme()
+    await setTheme('LIGHT')
     vi.clearAllMocks()
     i18n.global.locale.value = 'en'
     scripts = []
@@ -98,5 +113,54 @@ describe('LoginPage Google button', () => {
     expect(initialize).not.toHaveBeenCalled()
     expect(renderButton).not.toHaveBeenCalled()
     expect(errorToasts()).toHaveLength(0)
+  })
+
+  it('draws the light button in light mode', async () => {
+    defineGoogle()
+    mountLogin()
+    await flushPromises()
+
+    expect(renderedThemes()).toEqual(['outline'])
+  })
+
+  it('draws the dark button in dark mode', async () => {
+    await setTheme('DARK')
+    defineGoogle()
+    mountLogin()
+    await flushPromises()
+
+    expect(renderedThemes()).toEqual(['outline_dark'])
+  })
+
+  it('redraws the button when the theme is switched on the page', async () => {
+    defineGoogle()
+    mountLogin()
+    await flushPromises()
+
+    await setTheme('DARK')
+    await setTheme('LIGHT')
+
+    expect(renderedThemes()).toEqual(['outline', 'outline_dark', 'outline'])
+    expect(initialize).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses the theme picked while the script was loading', async () => {
+    mountLogin()
+    await setTheme('DARK')
+    expect(renderButton).not.toHaveBeenCalled()
+
+    await finishScript('load')
+
+    expect(renderedThemes()).toEqual(['outline_dark'])
+  })
+
+  // A dark page puts an opaque white backdrop behind Google's light-scheme iframe.
+  it('keeps the button container on the light color scheme', async () => {
+    defineGoogle()
+    mountLogin()
+    await flushPromises()
+
+    const [container] = renderButton.mock.calls[0] ?? []
+    expect(container?.classList).toContain('scheme-light')
   })
 })

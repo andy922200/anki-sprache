@@ -48,7 +48,7 @@ anki-sprache/
 │       ├── composables/    # useAxios / useTheme / useTimezoneOptions
 │       ├── i18n/locales/   # en.json、zh-TW.json
 │       ├── router/         # 路由 + 守衛
-│       ├── types/          # domain DTO
+│       ├── types/          # domain DTO、google-identity.d.ts（補官方型別缺的按鈕主題）
 │       └── utils/          # gender.ts（依語言挑冠詞：德文 der/die/das、葡文 o/a）、googleIdentity.ts
 ├── server/                 # Fastify API + BullMQ worker
 │   ├── prisma.config.ts    # Prisma 7 設定檔（datasource URL、migrations、seed）
