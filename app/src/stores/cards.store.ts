@@ -28,9 +28,16 @@ const LLM_ERROR_KEYS: Record<string, string> = {
 }
 
 const PREFETCH_AHEAD = 2
+// Wrong answers shown next to the right one in multiple choice.
+export const DISTRACTOR_COUNT = 3
 
-// Module-level: not reactive state, just de-dupes concurrent ensure calls per card.
-const ensuringCardIds = new Set<string>()
+// Module-level: bookkeeping, not reactive state.
+// In-flight ensure requests by card id, so that every caller waits for the real result.
+const pendingEnsures = new Map<string, Promise<void>>()
+// Bumped when a newer preparation starts or the review is left; older chains then stop.
+let prepareRun = 0
+// Bumped by reset(): a response requested before it belongs to the previous settings.
+let queueEpoch = 0
 
 const needsExamples = (c: CardDto): boolean =>
   !c.translation || c.examples.length === 0 || c.examples.some((e) => !e.translation)
@@ -79,46 +86,80 @@ export const useCardsStore = defineStore('cards', {
       }
       this.cursor++
     },
-    async ensureCard(index: number): Promise<boolean> {
+    requestExamples(cardId: string): Promise<void> {
+      const inFlight = pendingEnsures.get(cardId)
+      if (inFlight) return inFlight
+      const epoch = queueEpoch
+      const request: Promise<void> = cardsApi
+        .ensureExamples(cardId)
+        .then((fresh) => {
+          if (epoch !== queueEpoch) return
+          const at = this.queue.findIndex((c) => c.id === cardId)
+          if (at >= 0) this.queue[at] = fresh
+        })
+        .finally(() => {
+          if (pendingEnsures.get(cardId) === request) pendingEnsures.delete(cardId)
+        })
+      pendingEnsures.set(cardId, request)
+      return request
+    },
+    // Resolves false when the chain that asked has to stop: it failed or was abandoned.
+    async ensureCard(index: number, run: number): Promise<boolean> {
       const card = this.queue[index]
       if (!card || !needsExamples(card)) return true
-      if (ensuringCardIds.has(card.id)) return true
-      ensuringCardIds.add(card.id)
       try {
-        const fresh = await cardsApi.ensureExamples(card.id)
-        const at = this.queue.findIndex((c) => c.id === card.id)
-        if (at >= 0) this.queue[at] = fresh
-        return true
+        await this.requestExamples(card.id)
       } catch (err) {
-        this.haltOnLlmError(err)
+        // An abandoned chain must not raise errors over whatever is on screen now.
+        if (run === prepareRun) this.haltOnLlmError(err)
         return false
-      } finally {
-        ensuringCardIds.delete(card.id)
       }
+      return run === prepareRun
     },
-    // Blocks on the current card, then fills the next few in the background.
-    // Any LLM failure halts the whole chain until the user retries or leaves.
-    async prepareCurrent() {
+    // A card without a translation cannot be a wrong answer; fetch only as many as are missing.
+    async ensureDistractors(run: number): Promise<boolean> {
+      // Upcoming cards first: the review would have to fetch them soon anyway.
+      const others = [...this.queue.slice(this.cursor + 1), ...this.queue.slice(0, this.cursor)]
+      let translated = others.filter((c) => c.translation).length
+      for (const { id } of others.filter((c) => !c.translation)) {
+        if (translated >= DISTRACTOR_COUNT) break
+        const index = this.queue.findIndex((c) => c.id === id)
+        if (!(await this.ensureCard(index, run))) return false
+        if (this.queue[index]?.translation) translated++
+      }
+      return true
+    },
+    // Blocks on what the question needs, then fills the next few cards in the background.
+    // Any LLM failure halts the whole chain until the user retries.
+    async prepareCurrent(withChoices = false) {
       if (this.llmErrorKey || !this.CURRENT) return
+      const run = ++prepareRun
       this.ensuring = true
       try {
-        if (!(await this.ensureCard(this.cursor))) return
+        if (!(await this.ensureCard(this.cursor, run))) return
+        if (withChoices && !(await this.ensureDistractors(run))) return
       } finally {
-        this.ensuring = false
+        // Otherwise a newer run, or cancelPrepare(), owns the flag.
+        if (run === prepareRun) this.ensuring = false
       }
-      void this.prefetchAhead()
+      void this.prefetchAhead(run)
     },
-    async prefetchAhead() {
+    async prefetchAhead(run: number) {
       for (let i = 1; i <= PREFETCH_AHEAD; i++) {
-        if (this.llmErrorKey) return
+        if (this.llmErrorKey || run !== prepareRun) return
         const idx = this.cursor + i
         if (idx >= this.queue.length) return
-        if (!(await this.ensureCard(idx))) return
+        if (!(await this.ensureCard(idx, run))) return
       }
     },
-    retryLlm() {
+    retryLlm(withChoices = false) {
       this.llmErrorKey = null
-      return this.prepareCurrent()
+      return this.prepareCurrent(withChoices)
+    },
+    // Leaving the review: no further LLM requests, and late results change nothing on screen.
+    cancelPrepare() {
+      prepareRun++
+      this.ensuring = false
     },
     haltOnLlmError(err: unknown) {
       const res = axios.isAxiosError(err) ? err.response : undefined
@@ -134,10 +175,12 @@ export const useCardsStore = defineStore('cards', {
       useUiStore().toast('error', i18n.global.t(key, { provider: detail }), 6000)
     },
     reset() {
+      this.cancelPrepare()
+      queueEpoch++
+      pendingEnsures.clear()
       this.queue = []
       this.cursor = 0
       this.practiceMode = false
-      this.ensuring = false
       this.llmErrorKey = null
     },
   },

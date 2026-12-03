@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import type { CardDto } from '@/types/domain'
 import { fetchLemmaAudio } from '@/api/cards.api'
 import { genderArticle } from '@/utils/gender'
+import { DISTRACTOR_COUNT } from '@/stores/cards.store'
 import AudioButton from './AudioButton.vue'
 
 interface Props {
@@ -26,7 +27,9 @@ watch(
   () => props.card.id,
   () => {
     chosen.value = null
-    optionIds.value = shuffle([props.card, ...props.distractors.slice(0, 3)]).map((c) => c.id)
+    optionIds.value = shuffle([props.card, ...props.distractors.slice(0, DISTRACTOR_COUNT)]).map(
+      (c) => c.id,
+    )
   },
   { immediate: true },
 )

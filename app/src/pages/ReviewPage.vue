@@ -19,13 +19,14 @@ const cards = useCardsStore()
 const ui = useUiStore()
 const { t } = useI18n()
 
-// Leaving mid-load runs onUnmounted before the keydown listener exists, so it must not be added.
+// Work still pending when the page is left must not carry on: no listener, no LLM requests.
 let hasLeft = false
 
 const mode = computed<ReviewMode>(() =>
   route.query.mode === 'choice' ? 'MULTIPLE_CHOICE' : 'FLIP',
 )
 const isPractice = computed(() => route.query.practice === 'true')
+const isChoice = computed(() => mode.value === 'MULTIPLE_CHOICE')
 
 const startedAt = ref(Date.now())
 const lastChoiceCorrect = ref<boolean | null>(null)
@@ -39,13 +40,15 @@ onMounted(async () => {
     // previous session — treat that the same as empty and refetch.
     await cards.loadDue()
   }
-  await cards.prepareCurrent()
+  if (hasLeft) return
+  await cards.prepareCurrent(isChoice.value)
   if (hasLeft) return
   startedAt.value = Date.now()
   window.addEventListener('keydown', onKey)
 })
 onUnmounted(() => {
   hasLeft = true
+  cards.cancelPrepare()
   window.removeEventListener('keydown', onKey)
 })
 
@@ -63,8 +66,9 @@ async function rate(rating: FsrsRating) {
   const durationMs = elapsed < 0 || elapsed > MAX_REVIEW_DURATION_MS ? null : elapsed
   try {
     await cards.submitReview(rating, mode.value, durationMs)
+    if (hasLeft) return
     lastChoiceCorrect.value = null
-    await cards.prepareCurrent()
+    await cards.prepareCurrent(isChoice.value)
     startedAt.value = Date.now()
   } catch {
     ui.toast('error', t('review.saveFailed'))
@@ -76,7 +80,7 @@ function onChoose(correct: boolean) {
 }
 
 async function retry() {
-  await cards.retryLlm()
+  await cards.retryLlm(isChoice.value)
   startedAt.value = Date.now()
 }
 
@@ -93,8 +97,9 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
+// A card without a translation would show up as a blank option.
 const distractors = computed(() =>
-  cards.queue.filter((c) => c.id !== cards.CURRENT?.id).slice(0, 8),
+  cards.queue.filter((c) => c.id !== cards.CURRENT?.id && c.translation).slice(0, 8),
 )
 </script>
 
