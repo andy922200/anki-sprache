@@ -103,6 +103,7 @@
     "filterMode": "模式",
     "all": "全部",
     "empty": "尚無複習紀錄。",
+    "loadFailed": "載入紀錄失敗",
     "loadMore": "載入更多",
     "modeFlip": "翻牌",
     "modeChoice": "選擇"

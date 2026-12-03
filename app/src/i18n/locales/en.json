@@ -103,6 +103,7 @@
     "filterMode": "Mode",
     "all": "All",
     "empty": "No reviews yet.",
+    "loadFailed": "Failed to load logbook",
     "loadMore": "Load more",
     "modeFlip": "flip",
     "modeChoice": "choice"
