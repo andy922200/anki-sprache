@@ -19,6 +19,9 @@ const cards = useCardsStore()
 const ui = useUiStore()
 const { t } = useI18n()
 
+// Leaving mid-load runs onUnmounted before the keydown listener exists, so it must not be added.
+let hasLeft = false
+
 const mode = computed<ReviewMode>(() =>
   route.query.mode === 'choice' ? 'MULTIPLE_CHOICE' : 'FLIP',
 )
@@ -37,10 +40,12 @@ onMounted(async () => {
     await cards.loadDue()
   }
   await cards.prepareCurrent()
+  if (hasLeft) return
   startedAt.value = Date.now()
   window.addEventListener('keydown', onKey)
 })
 onUnmounted(() => {
+  hasLeft = true
   window.removeEventListener('keydown', onKey)
 })
 
