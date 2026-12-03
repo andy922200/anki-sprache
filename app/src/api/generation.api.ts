@@ -1,4 +1,4 @@
-import { useAxios } from '@/composables/useAxios'
+import { useAxios, type ApiRequestConfig } from '@/composables/useAxios'
 import type { GenerationStatusDto } from '@/types/domain'
 
 export async function generateToday(
@@ -16,9 +16,9 @@ export async function generateToday(
   ).data
 }
 
-export async function getStatus(): Promise<GenerationStatusDto> {
+export async function getStatus(config?: ApiRequestConfig): Promise<GenerationStatusDto> {
   const axios = useAxios()
-  return (await axios.get<GenerationStatusDto>('/generate/status')).data
+  return (await axios.get<GenerationStatusDto>('/generate/status', config)).data
 }
 
 export async function generateMore(
