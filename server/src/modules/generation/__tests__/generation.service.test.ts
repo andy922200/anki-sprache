@@ -28,7 +28,7 @@ vi.mock('@/shared/llm/llmClient.js', () => ({
 vi.mock('@/shared/audio/pruneExamples.js', () => ({ pruneExamples: vi.fn() }))
 
 const { fanOutDailyGeneration, generateForUser, generateAdditionalForUser, NoNewWordsError } =
-  await import('./generation.service.js')
+  await import('../generation.service.js')
 
 // Lemmas that already exist as cards, and the id they resolve to.
 const EXISTING: Record<string, string> = { bom: 'removed-bom', livro: 'learned' }

@@ -14,7 +14,7 @@ vi.mock('@/shared/llm/llmClient.js', () => ({
 }))
 vi.mock('@/shared/audio/pruneExamples.js', () => ({ pruneExamples: vi.fn() }))
 
-const { ensureCardExamples } = await import('./cards.service.js')
+const { ensureCardExamples } = await import('../cards.service.js')
 const { toLlmRequestError, LlmRequestError } = await import('@/shared/llm/errors.js')
 
 interface FakeExample {

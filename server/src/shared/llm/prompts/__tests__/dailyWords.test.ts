@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildWordItemSchema, normalizeIpa } from './dailyWords.js'
+import { buildWordItemSchema, normalizeIpa } from '../dailyWords.js'
 
 const baseSentences = [{ text: 'Foo bar baz.', translation: 'foo bar baz.' }]
 

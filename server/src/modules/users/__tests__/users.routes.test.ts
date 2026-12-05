@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/config/env.config.js', () => ({ isDev: true, env: { PORT: 3000 } }))
 
-const { usersRoutes } = await import('./users.routes.js')
+const { usersRoutes } = await import('../users.routes.js')
 const { default: errorHandlerPlugin } = await import('@/shared/plugins/errorHandler.js')
 
 async function setup() {

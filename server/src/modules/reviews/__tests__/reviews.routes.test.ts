@@ -6,7 +6,7 @@ import { MAX_REVIEW_DURATION_MS } from '@/config/limits.config.js'
 
 vi.mock('@/config/env.config.js', () => ({ isDev: true, env: {} }))
 
-const { reviewsRoutes } = await import('./reviews.routes.js')
+const { reviewsRoutes } = await import('../reviews.routes.js')
 
 async function setup() {
   const savedState = {

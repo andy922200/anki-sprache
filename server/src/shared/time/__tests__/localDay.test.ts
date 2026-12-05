@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { generationDateFor, localDateFor, localDayRange, localHourFor } from './localDay.js'
+import { generationDateFor, localDateFor, localDayRange, localHourFor } from '../localDay.js'
 
 const iso = (r: { start: Date; end: Date }) => [r.start.toISOString(), r.end.toISOString()]
 

@@ -4,9 +4,9 @@ import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/config/env.config.js', () => ({ isDev: true, env: {} }))
-vi.mock('./cards.service.js', () => ({ ensureCardExamples: vi.fn() }))
+vi.mock('../cards.service.js', () => ({ ensureCardExamples: vi.fn() }))
 
-const { cardsRoutes } = await import('./cards.routes.js')
+const { cardsRoutes } = await import('../cards.routes.js')
 
 // 2026-11-18 04:00 in Taipei (+8), but still 2026-11-17 in UTC.
 const NOW = new Date('2026-11-17T20:00:00Z')

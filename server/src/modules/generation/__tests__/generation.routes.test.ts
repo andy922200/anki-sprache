@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('@/config/env.config.js', () => ({ isDev: true, env: {} }))
 vi.mock('@/shared/plugins/bullmq.plugin.js', () => ({ QUEUE_NAMES: {} }))
 
-const { generationRoutes } = await import('./generation.routes.js')
+const { generationRoutes } = await import('../generation.routes.js')
 
 const EXISTING_LOG = { id: 'log1', cardIds: ['c1', 'c2'], provider: 'GOOGLE' }
 
