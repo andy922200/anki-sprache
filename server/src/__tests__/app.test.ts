@@ -159,6 +159,49 @@ describe('API docs', () => {
   })
 })
 
+describe('API docs authorization', () => {
+  type Security = Record<string, string[]>[]
+  interface OpenApiDocument {
+    security?: Security
+    paths: Record<string, Record<string, { security?: Security }>>
+  }
+
+  const PUBLIC_OPERATIONS = ['GET /health', 'POST /auth/google', 'POST /auth/refresh']
+
+  async function documentedOperations() {
+    const doc = (await app.inject({ url: '/docs/json' })).json<OpenApiDocument>()
+    return Object.entries(doc.paths)
+      .filter(([path]) => !path.startsWith('/test/'))
+      .flatMap(([path, methods]) =>
+        Object.entries(methods).map(([method, operation]) => ({
+          name: `${method.toUpperCase()} ${path}`,
+          security: operation.security ?? doc.security ?? [],
+        })),
+      )
+  }
+
+  it('asks for the bearer token on every operation except the public ones', async () => {
+    const operations = await documentedOperations()
+    const open = operations.filter((o) => o.security.length === 0).map((o) => o.name)
+
+    expect(open.sort()).toEqual(PUBLIC_OPERATIONS)
+    for (const { name, security } of operations.filter((o) => !open.includes(o.name))) {
+      expect(security, name).toEqual([{ bearerAuth: [] }])
+    }
+  })
+
+  it('only marks operations that really reject anonymous calls', async () => {
+    const urls = (await documentedOperations())
+      .filter((o) => o.security.length > 0 && o.name.startsWith('GET ') && !o.name.includes('{'))
+      .map((o) => o.name.slice('GET '.length))
+
+    expect(urls.length).toBeGreaterThan(0)
+    for (const url of urls) {
+      expect((await app.inject({ url })).statusCode, url).toBe(401)
+    }
+  })
+})
+
 describe('API docs in production', () => {
   it('are not served, while the API itself still is', async () => {
     mode.isProd = true

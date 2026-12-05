@@ -85,13 +85,18 @@ export async function buildApp(): Promise<FastifyInstance> {
             bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
           },
         },
+        // 預設每個路由都要帶 token，公開路由在自己的 schema 用 `security: []` 排除
+        security: [{ bearerAuth: [] }],
       },
     })
     await app.register(swaggerUi, { routePrefix: '/docs' })
   }
 
   // Health
-  app.get('/health', async () => ({ status: 'ok', ts: new Date().toISOString() }))
+  app.get('/health', { schema: { security: [] } }, async () => ({
+    status: 'ok',
+    ts: new Date().toISOString(),
+  }))
 
   // Routes
   await app.register(authRoutes, { prefix: '/auth' })
