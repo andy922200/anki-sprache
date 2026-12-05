@@ -9,6 +9,7 @@
 ## 規則
 
 - 對外流量只經 Cloudflare Tunnel；`deploy/compose.yml` **不得**新增 `ports:`。
+- `deploy.yml` 的 `build` 必須 `needs: check`（後端型別檢查、lint、測試）；`check` 紅燈時修原因，勿移除步驟或加 `continue-on-error`。前端由 Cloudflare Pages 部署，不經這道關卡。
 - Redis 必須維持 `noeviction`（BullMQ 要求，否則排隊中的 job 可能無聲消失）。
 - `Dockerfile.server` / `Dockerfile.worker` 的 `prisma generate` 需帶佔位的 `DATABASE_URL`（`prisma.config.ts` 載入時就要求該變數），否則在沒有注入環境變數的建置環境會失敗。
 - `server` 容器啟動時會自動跑 `prisma migrate deploy` 與 `prisma/seed.ts`；seed 內有 `Language` 表 count 守衛，只會在全新 DB 插入種子資料，既有資料不會被覆寫。所以新增或停用語言不能只改 seed，既有資料庫需要另寫 migration。

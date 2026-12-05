@@ -21,7 +21,29 @@ env:
   IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/anki
 
 jobs:
+  # 任一步失敗就不會建映像，也不會部署
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter ./server...
+      # prisma.config.ts 載入時要求 DATABASE_URL；generate 不連線，給佔位值即可
+      - run: pnpm --filter ./server exec prisma generate
+        env:
+          DATABASE_URL: postgresql://build:build@localhost:5432/build
+      - run: pnpm --filter ./server typecheck
+      - run: pnpm --filter ./server lint
+      - run: pnpm --filter ./server test
+
   build:
+    needs: check
     runs-on: ubuntu-latest
     permissions:
       contents: read
