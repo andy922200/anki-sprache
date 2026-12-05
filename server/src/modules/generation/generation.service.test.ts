@@ -27,9 +27,8 @@ vi.mock('@/shared/llm/llmClient.js', () => ({
 }))
 vi.mock('@/shared/audio/pruneExamples.js', () => ({ pruneExamples: vi.fn() }))
 
-const { generateForUser, generateAdditionalForUser, NoNewWordsError } = await import(
-  './generation.service.js'
-)
+const { fanOutDailyGeneration, generateForUser, generateAdditionalForUser, NoNewWordsError } =
+  await import('./generation.service.js')
 
 // Lemmas that already exist as cards, and the id they resolve to.
 const EXISTING: Record<string, string> = { bom: 'removed-bom', livro: 'learned' }
@@ -37,7 +36,7 @@ const EXISTING: Record<string, string> = { bom: 'removed-bom', livro: 'learned' 
 function setup(pool: string[] = [], recentlyRejected: string[] = []) {
   prompts.length = 0
   const usage: { success: boolean }[] = []
-  const logged: { cardIds: string[] }[] = []
+  const logged: { cardIds: string[]; generationDate?: Date }[] = []
   const tx = {
     userCardState: { upsert: vi.fn() },
     dailyGenerationLog: {
@@ -104,8 +103,8 @@ function setup(pool: string[] = [], recentlyRejected: string[] = []) {
     usage,
     logged,
     redis,
-    daily: (excludeCardIds?: string[]) =>
-      generateForUser(db, cache, { userId: 'u1', generationDate, excludeCardIds }),
+    daily: (excludeCardIds?: string[], date: Date = generationDate) =>
+      generateForUser(db, cache, { userId: 'u1', generationDate: date, excludeCardIds }),
     additional: (count: number) =>
       generateAdditionalForUser(db, cache, { userId: 'u1', generationDate, count }),
   }
@@ -277,5 +276,78 @@ describe('generateAdditionalForUser', () => {
 
     expect(prompts).toHaveLength(1)
     expect(result.cardIds).toEqual(['new-casa'])
+  })
+})
+
+describe('fanOutDailyGeneration', () => {
+  // 04:00 on 2026-11-18 in Taipei, still 2026-11-17 in UTC.
+  const FOUR_AM_TAIPEI = new Date('2026-11-17T20:00:00Z')
+  const TAIPEI_DAY = new Date('2026-11-18T00:00:00.000Z')
+
+  function fanOutSetup(opts: { timezone?: string; hasDeck?: boolean } = {}) {
+    const prisma = {
+      user: {
+        findMany: vi.fn(async () => [
+          {
+            id: 'u1',
+            timezone: opts.timezone ?? 'Asia/Taipei',
+            settings: { targetLanguageCode: 'pt' },
+          },
+        ]),
+      },
+      dailyGenerationLog: {
+        findUnique: vi.fn(async () => (opts.hasDeck ? { id: 'log1' } : null)),
+      },
+    }
+    const jobs: { userId: string; generationDate: string }[] = []
+    const queue = {
+      add: vi.fn(async (_name: string, data: { userId: string; generationDate: string }) => {
+        jobs.push(data)
+      }),
+    }
+    const run = () =>
+      fanOutDailyGeneration(prisma as unknown as PrismaClient, queue, FOUR_AM_TAIPEI)
+    return { prisma, queue, jobs, run }
+  }
+
+  it('checks and queues the same date: the user’s local one', async () => {
+    const { prisma, jobs, run } = fanOutSetup()
+
+    expect(await run()).toBe(1)
+    expect(prisma.dailyGenerationLog.findUnique).toHaveBeenCalledWith({
+      where: {
+        userId_generationDate_languageCode: {
+          userId: 'u1',
+          generationDate: TAIPEI_DAY,
+          languageCode: 'pt',
+        },
+      },
+    })
+    expect(jobs).toEqual([{ userId: 'u1', generationDate: TAIPEI_DAY.toISOString() }])
+  })
+
+  it('skips users whose local hour is not the fan-out hour', async () => {
+    const { run, queue } = fanOutSetup({ timezone: 'UTC' })
+
+    expect(await run()).toBe(0)
+    expect(queue.add).not.toHaveBeenCalled()
+  })
+
+  it('skips users who already have today’s deck', async () => {
+    const { run, queue } = fanOutSetup({ hasDeck: true })
+
+    expect(await run()).toBe(0)
+    expect(queue.add).not.toHaveBeenCalled()
+  })
+
+  it('leads to a deck logged under the local date', async () => {
+    script = [['casa', 'sol']]
+    const { jobs, run } = fanOutSetup()
+    const { daily, logged } = setup()
+    await run()
+
+    await daily(undefined, new Date(jobs[0]!.generationDate))
+
+    expect(logged[0]!.generationDate).toEqual(TAIPEI_DAY)
   })
 })

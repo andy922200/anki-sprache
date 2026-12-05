@@ -120,7 +120,7 @@ describe('GET /cards/today', () => {
     expect(prisma.userCardState.findMany).not.toHaveBeenCalled()
   })
 
-  it("looks up the deck by UTC date but reviews by the user's local day", async () => {
+  it("looks up both the deck and the reviews by the user's local day", async () => {
     const { app, prisma } = await setup({
       logCardIds: ['a'],
       reviewedCardIds: [],
@@ -133,7 +133,7 @@ describe('GET /cards/today', () => {
       where: {
         userId_generationDate_languageCode: {
           userId: 'u1',
-          generationDate: new Date('2026-11-17T00:00:00.000Z'),
+          generationDate: new Date('2026-11-18T00:00:00.000Z'),
           languageCode: 'de',
         },
       },

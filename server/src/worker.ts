@@ -5,10 +5,10 @@ import pino from 'pino'
 import { PrismaClient } from './generated/prisma/client.js'
 import { env, isDev } from './config/env.config.js'
 import { QUEUE_NAMES } from './shared/plugins/bullmq.plugin.js'
-import { localDateFor, localHourFor } from './shared/time/localDay.js'
 import {
   NO_NEW_WORDS_TTL_SECONDS,
   NoNewWordsError,
+  fanOutDailyGeneration,
   generateForUser,
   generateAdditionalForUser,
   noNewWordsKey,
@@ -106,32 +106,7 @@ async function main() {
   const fanoutWorker = new Worker(
     QUEUE_NAMES.dailyFanout,
     async () => {
-      const now = new Date()
-      const users = await prisma.user.findMany({
-        where: { deletedAt: null, settings: { isNot: null } },
-        include: { settings: true },
-      })
-      let enqueued = 0
-      for (const user of users) {
-        if (localHourFor(user.timezone, now) !== 4) continue
-        const dateOnly = localDateFor(user.timezone, now)
-        const existing = await prisma.dailyGenerationLog.findUnique({
-          where: {
-            userId_generationDate_languageCode: {
-              userId: user.id,
-              generationDate: new Date(`${dateOnly}T00:00:00.000Z`),
-              languageCode: user.settings!.targetLanguageCode,
-            },
-          },
-        })
-        if (existing) continue
-        await userGenerationQueue.add(
-          'generateForUser',
-          { userId: user.id, generationDate: now.toISOString() },
-          { delay: Math.floor(Math.random() * 10 * 60 * 1000) },
-        )
-        enqueued++
-      }
+      const enqueued = await fanOutDailyGeneration(prisma, userGenerationQueue, new Date())
       log.info({ enqueued }, 'dailyFanout: done')
       return { enqueued }
     },

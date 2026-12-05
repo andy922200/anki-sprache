@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { RATE_LIMITS } from '@/config/rate-limit.config.js'
 import type { CEFR as CefrLevel, Prisma } from '@/generated/prisma/client.js'
 import { ensureCardExamples } from './cards.service.js'
-import { localDayRange } from '@/shared/time/localDay.js'
+import { generationDateFor, localDayRange } from '@/shared/time/localDay.js'
 import {
   cefrSchema,
   fsrsStateSchema,
@@ -113,13 +113,12 @@ export const cardsRoutes: FastifyPluginAsyncZod = async (app) => {
       const native = userSettings.nativeLanguageCode
       const target = userSettings.targetLanguageCode
 
-      // Daily logs are keyed by UTC date (see generation routes); reviews use the user's local day.
       const now = new Date()
       const log = await app.prisma.dailyGenerationLog.findUnique({
         where: {
           userId_generationDate_languageCode: {
             userId,
-            generationDate: new Date(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`),
+            generationDate: generationDateFor(user.timezone, now),
             languageCode: target,
           },
         },

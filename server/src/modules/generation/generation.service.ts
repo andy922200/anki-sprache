@@ -14,10 +14,12 @@ import {
   buildWordResponseSchema,
   type WordItem,
 } from '@/shared/llm/prompts/dailyWords.js'
+import { generationDateFor, localHourFor } from '@/shared/time/localDay.js'
 
 export interface GenerateForUserInput {
   userId: string
-  generationDate: Date // midnight in user's timezone
+  /** From `generationDateFor`: the user's local date as UTC midnight, not an instant. */
+  generationDate: Date
   /** Cards dropped by a forced regenerate; never re-picked in this run. */
   excludeCardIds?: string[]
 }
@@ -68,6 +70,53 @@ export async function recordShortStreak(redis: Redis, userId: string, short: boo
   }
   await redis.incr(shortStreakKey(userId))
   await redis.expire(shortStreakKey(userId), SHORT_STREAK_TTL_SECONDS)
+}
+
+/** Local hour at which a user's daily deck is generated ahead of time. */
+const FANOUT_LOCAL_HOUR = 4
+/** Jobs are spread over this window so they don't all hit the LLMs at once. */
+const FANOUT_JITTER_MS = 10 * 60000
+
+export interface DailyJobQueue {
+  add(
+    name: string,
+    data: { userId: string; generationDate: string },
+    opts: { delay: number },
+  ): Promise<unknown>
+}
+
+/** Queues today's deck for every user whose local time is in the fan-out hour. */
+export async function fanOutDailyGeneration(
+  prisma: PrismaClient,
+  queue: DailyJobQueue,
+  now: Date,
+): Promise<number> {
+  const users = await prisma.user.findMany({
+    where: { deletedAt: null, settings: { isNot: null } },
+    include: { settings: true },
+  })
+  let enqueued = 0
+  for (const user of users) {
+    if (localHourFor(user.timezone, now) !== FANOUT_LOCAL_HOUR) continue
+    const generationDate = generationDateFor(user.timezone, now)
+    const existing = await prisma.dailyGenerationLog.findUnique({
+      where: {
+        userId_generationDate_languageCode: {
+          userId: user.id,
+          generationDate,
+          languageCode: user.settings!.targetLanguageCode,
+        },
+      },
+    })
+    if (existing) continue
+    await queue.add(
+      'generateForUser',
+      { userId: user.id, generationDate: generationDate.toISOString() },
+      { delay: Math.floor(Math.random() * FANOUT_JITTER_MS) },
+    )
+    enqueued++
+  }
+  return enqueued
 }
 
 export async function generateForUser(

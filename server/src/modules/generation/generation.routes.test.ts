@@ -1,7 +1,7 @@
 import sensible from '@fastify/sensible'
 import Fastify from 'fastify'
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/config/env.config.js', () => ({ isDev: true, env: {} }))
 vi.mock('@/shared/plugins/bullmq.plugin.js', () => ({ QUEUE_NAMES: {} }))
@@ -10,8 +10,12 @@ const { generationRoutes } = await import('./generation.routes.js')
 
 const EXISTING_LOG = { id: 'log1', cardIds: ['c1', 'c2'], provider: 'GOOGLE' }
 
-async function setup(opts: { provider: string | null; hasKey: boolean }) {
+async function setup(opts: { provider: string | null; hasKey: boolean; timezone?: string }) {
   const prisma = {
+    user: {
+      findUniqueOrThrow: vi.fn(async () => ({ timezone: opts.timezone ?? 'UTC' })),
+    },
+    llmUsageLog: { findFirst: vi.fn(async () => null) },
     userSettings: {
       findUnique: vi.fn(async () => ({
         preferredLlmProvider: opts.provider,
@@ -134,5 +138,77 @@ describe('POST /generate/more with fillShortfall', () => {
 
     expect(res.statusCode).toBe(409)
     expect(queues.userGeneration.add).not.toHaveBeenCalled()
+  })
+})
+
+describe.each([
+  {
+    // 04:00 on the 18th in Taipei, still the 17th in UTC.
+    timezone: 'Asia/Taipei',
+    now: '2026-11-17T20:00:00Z',
+    day: '2026-11-18',
+  },
+  {
+    // 19:00 on the 17th in Los Angeles, already the 18th in UTC.
+    timezone: 'America/Los_Angeles',
+    now: '2026-11-18T03:00:00Z',
+    day: '2026-11-17',
+  },
+])('“today” is the user’s local date ($timezone)', ({ timezone, now, day }) => {
+  const generationDate = new Date(`${day}T00:00:00.000Z`)
+  const logLookup = {
+    where: {
+      userId_generationDate_languageCode: { userId: 'u1', generationDate, languageCode: 'pt' },
+    },
+  }
+  const ready = () => setup({ provider: 'GOOGLE', hasKey: true, timezone })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    // Date only: Fastify's inject relies on real timers.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('POST /today looks up and queues that date', async () => {
+    const { app, prisma, queues } = await ready()
+    prisma.dailyGenerationLog.findUnique.mockResolvedValue(null as never)
+
+    await app.inject({ method: 'POST', url: '/generate/today' })
+
+    expect(prisma.dailyGenerationLog.findUnique).toHaveBeenCalledWith(logLookup)
+    expect(queues.userGeneration.add).toHaveBeenCalledWith(
+      'generateForUser',
+      expect.objectContaining({ generationDate: generationDate.toISOString() }),
+    )
+  })
+
+  it('GET /status reads that date’s deck and top-up count', async () => {
+    const { app, prisma, redis } = await ready()
+
+    const res = await app.inject({ method: 'GET', url: '/generate/status' })
+
+    expect(res.statusCode).toBe(200)
+    expect(prisma.dailyGenerationLog.findUnique).toHaveBeenCalledWith(logLookup)
+    expect(redis.get).toHaveBeenCalledWith(`gen:top-ups:u1:${day}`)
+  })
+
+  it('POST /more extends that date’s deck and counts the top-up against it', async () => {
+    const { app, prisma, redis, queues } = await ready()
+
+    await app.inject({
+      method: 'POST',
+      url: '/generate/more',
+      payload: { count: 2, fillShortfall: true },
+    })
+
+    expect(prisma.dailyGenerationLog.findUnique).toHaveBeenCalledWith(logLookup)
+    expect(redis.incr).toHaveBeenCalledWith(`gen:top-ups:u1:${day}`)
+    expect(queues.userGeneration.add).toHaveBeenCalledWith(
+      'generateMoreForUser',
+      expect.objectContaining({ generationDate: generationDate.toISOString() }),
+    )
   })
 })
