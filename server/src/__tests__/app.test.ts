@@ -3,9 +3,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { buildApp } from '@/app.js'
 
+const mode = vi.hoisted(() => ({ isProd: false }))
+
 vi.mock('@/config/env.config.js', () => ({
   isDev: false,
-  isProd: false,
+  get isProd() {
+    return mode.isProd
+  },
   env: {
     PORT: 3000,
     LOG_LEVEL: 'silent',
@@ -152,6 +156,22 @@ describe('API docs', () => {
 
     expect(res.statusCode).toBe(200)
     expect(res.body).toMatch(/^openapi: 3\./)
+  })
+})
+
+describe('API docs in production', () => {
+  it('are not served, while the API itself still is', async () => {
+    mode.isProd = true
+    const prod = await buildApp()
+    try {
+      for (const url of ['/docs', '/docs/json', '/docs/yaml', '/docs/static/swagger-ui.css']) {
+        expect((await prod.inject({ url })).statusCode, url).toBe(404)
+      }
+      expect((await prod.inject({ url: '/health' })).statusCode).toBe(200)
+    } finally {
+      mode.isProd = false
+      await prod.close()
+    }
   })
 })
 

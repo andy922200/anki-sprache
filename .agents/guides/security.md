@@ -83,6 +83,7 @@
 
 ## 其他防護
 
+- **API 文件**：`/docs` 只在 `NODE_ENV` 不是 `production` 時註冊（`app.ts`），正式環境回 404。
 - **Helmet**：啟用預設安全標頭；CSP 目前未開啟（為允許 GIS 腳本與 LLM SDK XHR），需加強時請同步調整前端 `index.html` 與 cookie 設定。
 - **CORS**：`CORS_ORIGIN` 逗號分隔多來源、`credentials: true`，預設 `http://localhost:5173`。
 - **輸入驗證**：所有路由皆以 Zod schema 驗證；違反回 400 + issues 陣列。

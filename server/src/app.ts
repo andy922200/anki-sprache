@@ -13,7 +13,7 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod'
 
-import { env, isDev } from '@/config/env.config.js'
+import { env, isDev, isProd } from '@/config/env.config.js'
 import { RATE_LIMITS } from '@/config/rate-limit.config.js'
 import prismaPlugin from '@/shared/plugins/prisma.plugin.js'
 import redisPlugin from '@/shared/plugins/redis.plugin.js'
@@ -73,20 +73,22 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(authPlugin)
   await app.register(errorHandlerPlugin)
 
-  // OpenAPI docs
-  await app.register(swagger, {
-    transform: jsonSchemaTransform,
-    openapi: {
-      info: { title: 'Anki-Sprache API', version: '0.1.0' },
-      servers: [{ url: `http://localhost:${env.PORT}` }],
-      components: {
-        securitySchemes: {
-          bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+  // OpenAPI docs：只在非正式環境提供，避免公開整份 API 結構
+  if (!isProd) {
+    await app.register(swagger, {
+      transform: jsonSchemaTransform,
+      openapi: {
+        info: { title: 'Anki-Sprache API', version: '0.1.0' },
+        servers: [{ url: `http://localhost:${env.PORT}` }],
+        components: {
+          securitySchemes: {
+            bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+          },
         },
       },
-    },
-  })
-  await app.register(swaggerUi, { routePrefix: '/docs' })
+    })
+    await app.register(swaggerUi, { routePrefix: '/docs' })
+  }
 
   // Health
   app.get('/health', async () => ({ status: 'ok', ts: new Date().toISOString() }))

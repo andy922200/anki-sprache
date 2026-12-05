@@ -66,4 +66,4 @@
 | POST | `/generate/more` | ✅ | 追加 N 張卡；`fillShortfall: true` 為補足，見 [generation.md](./generation.md) |
 | GET | `/generate/status` | ✅ | 生成狀態 + 近期錯誤 |
 | GET | `/health` | ❌ | 健康檢查 |
-| GET | `/docs` | ❌ | Swagger UI |
+| GET | `/docs` | ❌ | Swagger UI（正式環境不提供） |
