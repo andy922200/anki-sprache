@@ -62,6 +62,8 @@
 
 `@fastify/rate-limit` 於 `preHandler` hook 執行（`server/src/app.ts`），確保 `req.user` 與路由 decorator 已填入後才算 key。
 
+用 IP 當 key 的前提是 `req.ip` 不能由用戶端偽造：`trustProxy` 只信任私有網段（`'uniquelocal'`，即 compose 內網的 `cloudflared`），`req.ip` 取 Cloudflare 附加在 `X-Forwarded-For` 右側的訪客位址。勿改成 `true` 或跳數（跳數在較新的 Fastify 已停用）；API 前方若換成公網位址的反向代理，需把它的網段加進來。
+
 | 範圍 | 限制 | Key |
 |---|---|---|
 | 全域（預設） | 300 req/min | `userId` 或 IP |

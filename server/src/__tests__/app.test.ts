@@ -1,0 +1,105 @@
+import type { FastifyInstance } from 'fastify'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+
+import { buildApp } from '@/app.js'
+
+vi.mock('@/config/env.config.js', () => ({
+  isDev: false,
+  isProd: false,
+  env: {
+    PORT: 3000,
+    LOG_LEVEL: 'silent',
+    CORS_ORIGIN: 'http://localhost:5173',
+    COOKIE_DOMAIN: 'localhost',
+    GOOGLE_CLIENT_ID: 'test-client',
+    R2_ACCOUNT_ID: 'test',
+    R2_ACCESS_KEY_ID: 'test',
+    R2_SECRET_ACCESS_KEY: 'test',
+  },
+}))
+
+// 不連 DB / Redis：基礎設施 plugin 換成空殼，rate limit 因此改用記憶體 store
+vi.mock('@/shared/plugins/prisma.plugin.js', async () => {
+  const { default: fp } = await import('fastify-plugin')
+  return { default: fp(async () => {}) }
+})
+vi.mock('@/shared/plugins/redis.plugin.js', async () => {
+  const { default: fp } = await import('fastify-plugin')
+  return { default: fp(async () => {}) }
+})
+vi.mock('@/shared/plugins/bullmq.plugin.js', async () => {
+  const { default: fp } = await import('fastify-plugin')
+  return { default: fp(async () => {}), QUEUE_NAMES: {} }
+})
+vi.mock('@/modules/auth/auth.service.js', () => ({
+  verifyGoogleIdToken: vi.fn().mockRejectedValue(new Error('invalid token')),
+  upsertUserFromGoogle: vi.fn(),
+  issueTokenPairAndStore: vi.fn(),
+  rotateRefreshToken: vi.fn(),
+  revokeRefreshToken: vi.fn(),
+}))
+
+/** cloudflared 在 compose 內網的位址 */
+const TUNNEL = '172.18.0.5'
+
+let app: FastifyInstance
+
+beforeAll(async () => {
+  app = await buildApp()
+  app.get('/test/ip', async (req) => req.ip)
+  await app.ready()
+})
+
+afterAll(async () => {
+  await app.close()
+})
+
+async function clientIp(remoteAddress: string, forwardedFor: string): Promise<string> {
+  const res = await app.inject({
+    url: '/test/ip',
+    remoteAddress,
+    headers: { 'x-forwarded-for': forwardedFor },
+  })
+  return res.body
+}
+
+async function loginStatus(forwardedFor: string): Promise<number> {
+  const res = await app.inject({
+    method: 'POST',
+    url: '/auth/google',
+    remoteAddress: TUNNEL,
+    headers: { 'x-forwarded-for': forwardedFor },
+    payload: { idToken: 'not-a-real-token' },
+  })
+  return res.statusCode
+}
+
+describe('client IP behind Cloudflare Tunnel', () => {
+  it('takes the address Cloudflare appended, not what the visitor sent', async () => {
+    expect(await clientIp(TUNNEL, '1.2.3.4, 203.0.113.7')).toBe('203.0.113.7')
+  })
+
+  it('is not fooled by a forged private address', async () => {
+    expect(await clientIp(TUNNEL, '10.0.0.1, 203.0.113.7')).toBe('203.0.113.7')
+  })
+
+  it('resolves an IPv6 visitor', async () => {
+    expect(await clientIp(TUNNEL, '2001:db8::1')).toBe('2001:db8::1')
+  })
+
+  it('ignores the header from a peer outside the private network', async () => {
+    expect(await clientIp('198.51.100.9', '1.2.3.4')).toBe('198.51.100.9')
+  })
+})
+
+describe('login rate limit', () => {
+  it('cannot be bypassed by rotating X-Forwarded-For, and stays per visitor', async () => {
+    const statuses: number[] = []
+    for (let attempt = 1; attempt <= 11; attempt++) {
+      statuses.push(await loginStatus(`192.0.2.${attempt}, 203.0.113.50`))
+    }
+
+    expect(statuses).toEqual([...Array<number>(10).fill(401), 429])
+    expect(await loginStatus('203.0.113.51')).toBe(401)
+  })
+})

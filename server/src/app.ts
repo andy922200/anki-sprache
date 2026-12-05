@@ -37,7 +37,9 @@ export async function buildApp(): Promise<FastifyInstance> {
       transport: isDev ? { target: 'pino-pretty', options: { translateTime: 'HH:MM:ss Z' } } : undefined,
     },
     disableRequestLogging: false,
-    trustProxy: true,
+    // Only the private network (cloudflared on the compose network) may speak for the client:
+    // req.ip is then the rightmost public X-Forwarded-For entry, which Cloudflare appends itself.
+    trustProxy: 'uniquelocal',
   }).withTypeProvider<ZodTypeProvider>()
 
   app.setValidatorCompiler(validatorCompiler)
