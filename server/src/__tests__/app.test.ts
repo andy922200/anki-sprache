@@ -103,3 +103,55 @@ describe('login rate limit', () => {
     expect(await loginStatus('203.0.113.51')).toBe(401)
   })
 })
+
+describe('API docs', () => {
+  it('serves the UI page and its static assets', async () => {
+    const page = await app.inject({ url: '/docs' })
+    const css = await app.inject({ url: '/docs/static/swagger-ui.css' })
+    const bundle = await app.inject({ url: '/docs/static/swagger-ui-bundle.js' })
+
+    expect(page.statusCode).toBe(200)
+    expect(page.headers['content-type']).toContain('text/html')
+    expect(css.statusCode).toBe(200)
+    expect(css.headers['content-type']).toContain('text/css')
+    expect(bundle.statusCode).toBe(200)
+  })
+
+  it('lists the API routes in the OpenAPI document', async () => {
+    const res = await app.inject({ url: '/docs/json' })
+
+    expect(res.statusCode).toBe(200)
+    expect(Object.keys(res.json<{ paths: object }>().paths)).toEqual(
+      expect.arrayContaining(['/auth/google', '/me/', '/cards/today', '/generate/today']),
+    )
+  })
+})
+
+describe('request validation', () => {
+  it('rejects an invalid body with the ValidationError shape', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/auth/google',
+      payload: { idToken: 'short' },
+    })
+
+    expect(res.statusCode).toBe(400)
+    expect(res.json()).toMatchObject({
+      error: 'ValidationError',
+      message: 'Invalid request payload',
+      issues: [expect.objectContaining({ instancePath: '/idToken' })],
+    })
+  })
+})
+
+describe('startup', () => {
+  it('uses no deprecated Fastify options', async () => {
+    const emitWarning = vi.spyOn(process, 'emitWarning')
+
+    const another = await buildApp()
+    await another.close()
+
+    expect(emitWarning.mock.calls.filter((call) => String(call).includes('FSTDEP'))).toEqual([])
+    emitWarning.mockRestore()
+  })
+})

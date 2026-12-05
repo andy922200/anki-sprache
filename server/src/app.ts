@@ -36,7 +36,6 @@ export async function buildApp(): Promise<FastifyInstance> {
       level: env.LOG_LEVEL,
       transport: isDev ? { target: 'pino-pretty', options: { translateTime: 'HH:MM:ss Z' } } : undefined,
     },
-    disableRequestLogging: false,
     // Only the private network (cloudflared on the compose network) may speak for the client:
     // req.ip is then the rightmost public X-Forwarded-For entry, which Cloudflare appends itself.
     trustProxy: 'uniquelocal',
