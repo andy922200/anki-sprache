@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import type { CardDto } from '@/types/domain'
 import { fetchLemmaAudio } from '@/api/cards.api'
 import { genderArticle } from '@/utils/gender'
+import { DISTRACTOR_COUNT } from '@/stores/cards.store'
 import AudioButton from './AudioButton.vue'
 
 interface Props {
@@ -13,17 +14,24 @@ const props = defineProps<Props>()
 const emit = defineEmits<{ choose: [correct: boolean] }>()
 
 const chosen = ref<string | null>(null)
+// Fixed per question: background prefetch refreshes the queue while a question is open.
+const optionIds = ref<string[]>([])
 
+// Looked up by id so that a translation arriving late still shows.
 const options = computed(() => {
-  const pool = [props.card, ...props.distractors.slice(0, 3)]
-  return shuffle(pool).map((c) => ({ id: c.id, translation: c.translation }))
+  const pool = [props.card, ...props.distractors]
+  return optionIds.value.flatMap((id) => pool.find((c) => c.id === id) ?? [])
 })
 
 watch(
   () => props.card.id,
   () => {
     chosen.value = null
+    optionIds.value = shuffle([props.card, ...props.distractors.slice(0, DISTRACTOR_COUNT)]).map(
+      (c) => c.id,
+    )
   },
+  { immediate: true },
 )
 
 function pick(id: string) {
@@ -72,10 +80,8 @@ function shuffle<T>(arr: T[]): T[] {
           :class="{
             'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40':
               chosen === opt.id && opt.id === card.id,
-            'border-red-500 bg-red-50 dark:bg-red-950/40':
-              chosen === opt.id && opt.id !== card.id,
-            'border-brand-100 dark:border-surface-dark-muted':
-              chosen !== opt.id,
+            'border-red-500 bg-red-50 dark:bg-red-950/40': chosen === opt.id && opt.id !== card.id,
+            'border-brand-100 dark:border-surface-dark-muted': chosen !== opt.id,
           }"
           :disabled="!!chosen"
           @click="pick(opt.id)"

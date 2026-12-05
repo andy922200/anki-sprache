@@ -3,13 +3,16 @@
 > 用途：修改 `app/`（頁面、元件、Pinia store、i18n、Tailwind、路由）前閱讀。
 >
 > 相關：[code-style.md](./code-style.md)、[backend.md](./backend.md)、[security.md](./security.md)
+>
+> 通用 Vue 規範由 `vue-typescript-frontend` skill 提供，本專案的例外見 [AGENTS.md](../../AGENTS.md)「前端規範與專案例外」；本檔只寫專案專屬慣例。
 
 ## Vue 元件
 
 - 僅使用 `<script setup lang="ts">`；禁用 Options API。
 - props / emits 以泛型 `defineProps<T>()` / `defineEmits<T>()` 宣告。
-- 樣式採 Tailwind utility-first；必要時用 `<style scoped lang="scss">`。
-- 圖示統一使用 Unicode emoji（目前無引入 icon library）。
+- 樣式採 Tailwind utility-first；`<style scoped>` 只用於動畫 / transition、3D 翻牌與偽元素。
+- 圖示統一使用 Unicode emoji / 符號（目前無引入 icon library）。
+- 純函式放 `app/src/utils/`，依領域命名（例：`gender.ts`）。
 
 ## Tailwind 響應式斷點
 
@@ -50,9 +53,9 @@
 |---|---|---|---|---|---|
 | `/login` | `LoginPage.vue` | 公開（`meta.public`） | — | Google Sign-In；成功後導向 `redirect` 或 `/` | `?redirect=<path>` |
 | `/` | `DashboardPage.vue` | 需登入 | — | 每日生成狀態（每 1.5 秒輪詢、最多 10 次，約 15 秒後請使用者重新整理）、LLM 設定檢查、今日目標與實際產生字數、今日卡片預覽、Flip / 選擇題 / 練習模式入口 | — |
-| `/review` | `ReviewPage.vue` | 需登入 | — | 複習介面；支援 FSRS 正式複習與 Practice 模式；快速鍵 1–4 評分、Space / Enter 翻面、P 播放單字發音 | `mode=FLIP\|choice`、`practice=true` |
+| `/review` | `ReviewPage.vue` | 需登入 | — | 複習介面；支援 FSRS 正式複習與 Practice 模式；選擇題只拿有翻譯的卡當干擾選項，不足 3 張時出題前先呼叫 LLM 補齊，離開頁面即停止後續呼叫；快速鍵 1–4 評分、Space / Enter 翻面、P 播放單字發音 | `mode=FLIP\|choice`、`practice=true` |
 | `/logbook` | `LogbookPage.vue` | 需登入 | — | 複習紀錄分頁（每頁 50 筆），可按評分與模式篩選 | — |
-| `/settings` | `SettingsPage.vue` | 需登入 | `/settings/api-keys` | 個人資料、目標 / 母語、CEFR、每日新詞數、偏好 LLM Provider + Model、主題、UI 語系 | — |
+| `/settings` | `SettingsPage.vue` | 需登入 | `/settings/api-keys` | 個人資料、目標 / 母語、CEFR、每日新詞數、偏好 LLM Provider + Model、UI 語系（主題不在此頁，由頁首與登入頁的 `ThemeToggle` 切換） | — |
 | `/settings/api-keys` | `ApiKeysPage.vue` | 需登入 | —（Settings 子頁面） | OpenAI / Anthropic / Google API Key 管理；僅顯示 12 字元指紋；新增 / 取代 / 刪除 | — |
 | `/:pathMatch(.*)*` | `NotFoundPage.vue` | 公開 | — | 404 Fallback | — |
 

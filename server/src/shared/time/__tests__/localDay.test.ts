@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { localDateFor, localDayRange, localHourFor } from './localDay.js'
+import { generationDateFor, localDateFor, localDayRange, localHourFor } from '../localDay.js'
 
 const iso = (r: { start: Date; end: Date }) => [r.start.toISOString(), r.end.toISOString()]
 
@@ -54,5 +54,35 @@ describe('localDateFor / localHourFor', () => {
   it('falls back to UTC for an invalid timezone', () => {
     expect(localDateFor('Not/AZone', at)).toBe('2026-11-17')
     expect(localHourFor('Not/AZone', at)).toBe(20)
+  })
+})
+
+describe('generationDateFor', () => {
+  const keyOf = (tz: string, at: string) => generationDateFor(tz, new Date(at)).toISOString()
+
+  it('is the local calendar date as UTC midnight, east of UTC', () => {
+    // 04:00 on the 18th in Taipei, still the 17th in UTC.
+    expect(keyOf('Asia/Taipei', '2026-11-17T20:00:00Z')).toBe('2026-11-18T00:00:00.000Z')
+  })
+
+  it('is the local calendar date as UTC midnight, west of UTC', () => {
+    // 19:00 on the 17th in Los Angeles, already the 18th in UTC.
+    expect(keyOf('America/Los_Angeles', '2026-11-18T03:00:00Z')).toBe('2026-11-17T00:00:00.000Z')
+  })
+
+  it('rolls over at local midnight, not at UTC midnight', () => {
+    expect(keyOf('Asia/Taipei', '2026-11-17T15:59:59Z')).toBe('2026-11-17T00:00:00.000Z')
+    expect(keyOf('Asia/Taipei', '2026-11-17T16:00:00Z')).toBe('2026-11-18T00:00:00.000Z')
+  })
+
+  it('stays the same all through one local day', () => {
+    // 04:00 and 09:00 Taipei straddle UTC midnight.
+    expect(keyOf('Asia/Taipei', '2026-11-17T20:00:00Z')).toBe(
+      keyOf('Asia/Taipei', '2026-11-18T01:00:00Z'),
+    )
+  })
+
+  it('falls back to the UTC date for an invalid timezone', () => {
+    expect(keyOf('Not/AZone', '2026-11-17T20:00:00Z')).toBe('2026-11-17T00:00:00.000Z')
   })
 })

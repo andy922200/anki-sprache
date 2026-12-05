@@ -51,7 +51,9 @@ function stopAndRelease() {
 }
 
 function isInterruption(err: unknown): boolean {
-  return err instanceof DOMException && (err.name === 'AbortError' || err.name === 'NotAllowedError')
+  return (
+    err instanceof DOMException && (err.name === 'AbortError' || err.name === 'NotAllowedError')
+  )
 }
 
 async function play() {
@@ -126,7 +128,7 @@ const sizeClass = {
     ]"
     :disabled="isLoading"
     :aria-label="label ?? t('card.audio.play')"
-    :title="isLoading ? t('card.audio.generating') : label ?? t('card.audio.play')"
+    :title="isLoading ? t('card.audio.generating') : (label ?? t('card.audio.play'))"
     @click.stop="play"
     @keydown.space.stop
     @keydown.enter.stop

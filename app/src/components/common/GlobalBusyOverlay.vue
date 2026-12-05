@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useUiStore } from '@/stores/ui.store'
+import AppSpinner from '@/components/common/AppSpinner.vue'
 
 const ui = useUiStore()
 const { t } = useI18n()
@@ -59,7 +60,7 @@ const subtext = computed(() =>
         class="w-full max-w-sm rounded-card border border-border bg-white p-6 shadow-lg dark:border-border-dark dark:bg-surface-dark-muted"
       >
         <div class="flex items-center gap-3">
-          <span class="spinner" aria-hidden="true" />
+          <AppSpinner size="sm" aria-hidden="true" />
           <div class="flex-1">
             <p class="font-medium">{{ label }}</p>
             <p class="mt-1 text-sm text-ink-muted">{{ subtext }}</p>
@@ -78,22 +79,3 @@ const subtext = computed(() =>
     </div>
   </Transition>
 </template>
-
-<style lang="scss" scoped>
-.spinner {
-  display: inline-block;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 2px solid currentColor;
-  border-top-color: transparent;
-  color: var(--color-brand-500);
-  animation: spin 0.9s linear infinite;
-  flex-shrink: 0;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-</style>

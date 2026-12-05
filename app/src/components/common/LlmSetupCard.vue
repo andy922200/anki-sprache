@@ -12,23 +12,25 @@ interface Props {
 defineProps<Props>()
 const { t } = useI18n()
 
-const providerInfo = computed<Record<LlmProvider, { label: string; url: string; hint: string }>>(() => ({
-  OPENAI: {
-    label: t('provider.OPENAI'),
-    url: 'https://platform.openai.com/api-keys',
-    hint: 'platform.openai.com/api-keys',
-  },
-  ANTHROPIC: {
-    label: t('provider.ANTHROPIC'),
-    url: 'https://console.anthropic.com/settings/keys',
-    hint: 'console.anthropic.com/settings/keys',
-  },
-  GOOGLE: {
-    label: t('provider.GOOGLE'),
-    url: 'https://aistudio.google.com/app/apikey',
-    hint: 'aistudio.google.com/app/apikey',
-  },
-}))
+const providerInfo = computed<Record<LlmProvider, { label: string; url: string; hint: string }>>(
+  () => ({
+    OPENAI: {
+      label: t('provider.OPENAI'),
+      url: 'https://platform.openai.com/api-keys',
+      hint: 'platform.openai.com/api-keys',
+    },
+    ANTHROPIC: {
+      label: t('provider.ANTHROPIC'),
+      url: 'https://console.anthropic.com/settings/keys',
+      hint: 'console.anthropic.com/settings/keys',
+    },
+    GOOGLE: {
+      label: t('provider.GOOGLE'),
+      url: 'https://aistudio.google.com/app/apikey',
+      hint: 'aistudio.google.com/app/apikey',
+    },
+  }),
+)
 </script>
 
 <template>
@@ -57,7 +59,8 @@ const providerInfo = computed<Record<LlmProvider, { label: string; url: string; 
                 target="_blank"
                 rel="noopener noreferrer"
                 class="text-brand-500 underline"
-              >{{ info.label }}</a>
+                >{{ info.label }}</a
+              >
               <span class="text-ink-muted"> — {{ info.hint }}</span>
             </li>
           </ul>
@@ -92,7 +95,8 @@ const providerInfo = computed<Record<LlmProvider, { label: string; url: string; 
               target="_blank"
               rel="noopener noreferrer"
               class="text-brand-500 underline"
-            >{{ t('llmSetup.getKey', { provider: providerInfo[preferredProvider].label }) }}</a>
+              >{{ t('llmSetup.getKey', { provider: providerInfo[preferredProvider].label }) }}</a
+            >
             <span class="text-ink-muted"> — </span>
             <RouterLink to="/settings/api-keys" class="text-brand-500 underline">
               {{ t('llmSetup.thenPaste') }}

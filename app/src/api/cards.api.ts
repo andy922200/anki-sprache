@@ -1,14 +1,20 @@
-import { useAxios } from '@/composables/useAxios'
+import { useAxios, type ApiRequestConfig } from '@/composables/useAxios'
 import type { CardDto } from '@/types/domain'
 
-export async function getDue(): Promise<CardDto[]> {
+// The server holds a second request for the same card for up to LOCK_WAIT_TIMEOUT_MS (20s, in
+// server/src/modules/cards/cards.service.ts), so this must stay longer than that.
+const ENSURE_EXAMPLES_TIMEOUT_MS = 30 * 1000
+
+export async function getDue(config?: ApiRequestConfig): Promise<CardDto[]> {
   const axios = useAxios()
-  return (await axios.get<CardDto[]>('/cards/due')).data
+  return (await axios.get<CardDto[]>('/cards/due', config)).data
 }
 
 export async function ensureExamples(cardId: string): Promise<CardDto> {
   const axios = useAxios()
-  return (await axios.post<CardDto>(`/cards/${cardId}/examples/ensure`, {})).data
+  // Slow enough to outlive the page that asked; the cards store reports the failures.
+  const config: ApiRequestConfig = { skipErrorToast: true, timeout: ENSURE_EXAMPLES_TIMEOUT_MS }
+  return (await axios.post<CardDto>(`/cards/${cardId}/examples/ensure`, {}, config)).data
 }
 
 export async function getCard(id: string): Promise<CardDto> {
@@ -16,9 +22,9 @@ export async function getCard(id: string): Promise<CardDto> {
   return (await axios.get<CardDto>(`/cards/${id}`)).data
 }
 
-export async function getToday(): Promise<CardDto[]> {
+export async function getToday(config?: ApiRequestConfig): Promise<CardDto[]> {
   const axios = useAxios()
-  return (await axios.get<CardDto[]>('/cards/today')).data
+  return (await axios.get<CardDto[]>('/cards/today', config)).data
 }
 
 export async function fetchLemmaAudio(cardId: string): Promise<string> {

@@ -6,7 +6,9 @@ export async function getMe(): Promise<AppUser> {
   return (await axios.get<AppUser>('/me')).data
 }
 
-export async function patchMe(patch: Partial<Pick<AppUser, 'displayName' | 'timezone'>>): Promise<AppUser> {
+export async function patchMe(
+  patch: Partial<Pick<AppUser, 'displayName' | 'timezone'>>,
+): Promise<AppUser> {
   const axios = useAxios()
   return (await axios.patch<AppUser>('/me', patch)).data
 }

@@ -7,12 +7,13 @@ import cookie from '@fastify/cookie'
 import swagger from '@fastify/swagger'
 import swaggerUi from '@fastify/swagger-ui'
 import {
+  jsonSchemaTransform,
   serializerCompiler,
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod'
 
-import { env, isDev } from '@/config/env.config.js'
+import { env, isDev, isProd } from '@/config/env.config.js'
 import { RATE_LIMITS } from '@/config/rate-limit.config.js'
 import prismaPlugin from '@/shared/plugins/prisma.plugin.js'
 import redisPlugin from '@/shared/plugins/redis.plugin.js'
@@ -36,8 +37,9 @@ export async function buildApp(): Promise<FastifyInstance> {
       level: env.LOG_LEVEL,
       transport: isDev ? { target: 'pino-pretty', options: { translateTime: 'HH:MM:ss Z' } } : undefined,
     },
-    disableRequestLogging: false,
-    trustProxy: true,
+    // Only the private network (cloudflared on the compose network) may speak for the client:
+    // req.ip is then the rightmost public X-Forwarded-For entry, which Cloudflare appends itself.
+    trustProxy: 'uniquelocal',
   }).withTypeProvider<ZodTypeProvider>()
 
   app.setValidatorCompiler(validatorCompiler)
@@ -71,22 +73,30 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(authPlugin)
   await app.register(errorHandlerPlugin)
 
-  // OpenAPI docs
-  await app.register(swagger, {
-    openapi: {
-      info: { title: 'Anki-Sprache API', version: '0.1.0' },
-      servers: [{ url: `http://localhost:${env.PORT}` }],
-      components: {
-        securitySchemes: {
-          bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+  // OpenAPI docs：只在非正式環境提供，避免公開整份 API 結構
+  if (!isProd) {
+    await app.register(swagger, {
+      transform: jsonSchemaTransform,
+      openapi: {
+        info: { title: 'Anki-Sprache API', version: '0.1.0' },
+        servers: [{ url: `http://localhost:${env.PORT}` }],
+        components: {
+          securitySchemes: {
+            bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+          },
         },
+        // 預設每個路由都要帶 token，公開路由在自己的 schema 用 `security: []` 排除
+        security: [{ bearerAuth: [] }],
       },
-    },
-  })
-  await app.register(swaggerUi, { routePrefix: '/docs' })
+    })
+    await app.register(swaggerUi, { routePrefix: '/docs' })
+  }
 
   // Health
-  app.get('/health', async () => ({ status: 'ok', ts: new Date().toISOString() }))
+  app.get('/health', { schema: { security: [] } }, async () => ({
+    status: 'ok',
+    ts: new Date().toISOString(),
+  }))
 
   // Routes
   await app.register(authRoutes, { prefix: '/auth' })

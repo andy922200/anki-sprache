@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { toastRequestError } from '@/composables/useAxios'
 import { useCardsStore } from '@/stores/cards.store'
 import { useUiStore } from '@/stores/ui.store'
 import type { FsrsRating, ReviewMode } from '@/types/domain'
@@ -9,9 +10,12 @@ import FlipCard from '@/components/cards/FlipCard.vue'
 import MultipleChoice from '@/components/cards/MultipleChoice.vue'
 import RatingButtons from '@/components/cards/RatingButtons.vue'
 import AppButton from '@/components/common/AppButton.vue'
+import AppSpinner from '@/components/common/AppSpinner.vue'
 
 // Keep in sync with MAX_REVIEW_DURATION_MS in server/src/config/limits.config.ts.
 const MAX_REVIEW_DURATION_MS = 10 * 60000
+
+type ReviewView = 'loading' | 'loadFailed' | 'llmError' | 'preparing' | 'card' | 'done'
 
 const route = useRoute()
 const router = useRouter()
@@ -19,28 +23,57 @@ const cards = useCardsStore()
 const ui = useUiStore()
 const { t } = useI18n()
 
+// Work still pending when the page is left must not carry on: no listener, no LLM requests.
+let hasLeft = false
+// A second press while the first rating is saving would review the same card twice.
+let isSaving = false
+
 const mode = computed<ReviewMode>(() =>
   route.query.mode === 'choice' ? 'MULTIPLE_CHOICE' : 'FLIP',
 )
 const isPractice = computed(() => route.query.practice === 'true')
+const isChoice = computed(() => mode.value === 'MULTIPLE_CHOICE')
 
 const startedAt = ref(Date.now())
 const lastChoiceCorrect = ref<boolean | null>(null)
 const flipCardRef = ref<InstanceType<typeof FlipCard> | null>(null)
+const loadFailed = ref(false)
 
-onMounted(async () => {
-  if (isPractice.value) {
-    await cards.loadToday()
-  } else if (!cards.CURRENT) {
-    // Queue may be non-empty but fully consumed (cursor past end) from a
-    // previous session — treat that the same as empty and refetch.
-    await cards.loadDue()
+const view = computed<ReviewView>(() => {
+  if (cards.loading) return 'loading'
+  if (loadFailed.value) return 'loadFailed'
+  if (cards.CURRENT && cards.llmErrorKey) return 'llmError'
+  if (cards.CURRENT && cards.ensuring) return 'preparing'
+  return cards.CURRENT ? 'card' : 'done'
+})
+
+async function start() {
+  loadFailed.value = false
+  try {
+    if (isPractice.value) {
+      await cards.loadToday()
+    } else if (cards.practiceMode || !cards.CURRENT) {
+      // A practice queue never counts: its ratings are not saved. A queue fully consumed
+      // (cursor past end) by a previous session is the same as an empty one.
+      await cards.loadDue()
+    }
+  } catch (err) {
+    loadFailed.value = true
+    if (!hasLeft) toastRequestError(err)
+    return
   }
-  await cards.prepareCurrent()
+  if (hasLeft) return
+  await cards.prepareCurrent(isChoice.value)
+  if (hasLeft) return
   startedAt.value = Date.now()
   window.addEventListener('keydown', onKey)
-})
+}
+
+onMounted(start)
 onUnmounted(() => {
+  hasLeft = true
+  cards.cancelLoad()
+  cards.cancelPrepare()
   window.removeEventListener('keydown', onKey)
 })
 
@@ -52,17 +85,21 @@ const needsSetup = computed(
 )
 
 async function rate(rating: FsrsRating) {
-  if (!cards.CURRENT || blocked.value) return
+  if (isSaving || !cards.CURRENT || blocked.value) return
+  isSaving = true
   const elapsed = Date.now() - startedAt.value
   // Idle past the limit (or a clock moved backwards) means the time is unreliable.
   const durationMs = elapsed < 0 || elapsed > MAX_REVIEW_DURATION_MS ? null : elapsed
   try {
     await cards.submitReview(rating, mode.value, durationMs)
+    if (hasLeft) return
     lastChoiceCorrect.value = null
-    await cards.prepareCurrent()
+    await cards.prepareCurrent(isChoice.value)
     startedAt.value = Date.now()
   } catch {
     ui.toast('error', t('review.saveFailed'))
+  } finally {
+    isSaving = false
   }
 }
 
@@ -71,12 +108,13 @@ function onChoose(correct: boolean) {
 }
 
 async function retry() {
-  await cards.retryLlm()
+  lastChoiceCorrect.value = null
+  await cards.retryLlm(isChoice.value)
   startedAt.value = Date.now()
 }
 
 function onKey(e: KeyboardEvent) {
-  if (blocked.value) return
+  if (e.repeat || blocked.value) return
   if (mode.value === 'FLIP' || lastChoiceCorrect.value !== null) {
     if (e.key === '1') rate('AGAIN')
     if (e.key === '2') rate('HARD')
@@ -88,15 +126,26 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
+// A card without a translation would show up as a blank option.
 const distractors = computed(() =>
-  cards.queue.filter((c) => c.id !== cards.CURRENT?.id).slice(0, 8),
+  cards.queue.filter((c) => c.id !== cards.CURRENT?.id && c.translation).slice(0, 8),
 )
 </script>
 
 <template>
   <div class="mx-auto flex max-w-3xl flex-col items-center gap-6 p-4 pt-10 md:p-6">
+    <div v-if="view === 'loading' || view === 'preparing'" class="flex flex-col items-center gap-3">
+      <AppSpinner aria-hidden="true" />
+      <p class="text-ink-muted">
+        {{ t(view === 'loading' ? 'common.loading' : 'review.preparing') }}
+      </p>
+    </div>
+    <div v-else-if="view === 'loadFailed'" class="flex flex-col items-center gap-3" role="alert">
+      <p class="text-ink-muted">{{ t('review.loadFailed') }}</p>
+      <AppButton @click="start">{{ t('review.retry') }}</AppButton>
+    </div>
     <div
-      v-if="cards.CURRENT && cards.llmErrorKey"
+      v-else-if="view === 'llmError' && cards.llmErrorKey"
       class="flex flex-col items-center gap-3 text-center"
       role="alert"
     >
@@ -111,11 +160,10 @@ const distractors = computed(() =>
         </AppButton>
       </div>
     </div>
-    <div v-else-if="cards.CURRENT && cards.ensuring" class="flex flex-col items-center gap-3">
-      <span class="spinner" aria-hidden="true" />
-      <p class="text-ink-muted">{{ t('review.preparing') }}</p>
-    </div>
-    <div v-else-if="cards.CURRENT" class="flex w-full flex-col items-center gap-6">
+    <div
+      v-else-if="view === 'card' && cards.CURRENT"
+      class="flex w-full flex-col items-center gap-6"
+    >
       <p class="text-sm text-ink-muted">
         <span
           v-if="cards.practiceMode"
@@ -138,21 +186,3 @@ const distractors = computed(() =>
     </div>
   </div>
 </template>
-
-<style lang="scss" scoped>
-.spinner {
-  display: inline-block;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  border: 3px solid currentColor;
-  border-top-color: transparent;
-  color: var(--color-brand-500);
-  animation: spin 0.9s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-</style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as reviewsApi from '@/api/reviews.api'
 import * as cardsApi from '@/api/cards.api'
@@ -8,7 +8,13 @@ import AppCard from '@/components/common/AppCard.vue'
 import AppButton from '@/components/common/AppButton.vue'
 import FlipCard from '@/components/cards/FlipCard.vue'
 
+type LogbookView = 'list' | 'loading' | 'loadFailed' | 'empty'
+
 const { t } = useI18n()
+
+// A slow request may settle after a newer one has taken its place; it must not touch the screen.
+let latestLoad = 0
+let latestPreview = 0
 
 const entries = ref<ReviewLogEntry[]>([])
 const nextCursor = ref<string | null>(null)
@@ -19,6 +25,13 @@ const modeFilter = ref<ReviewMode | ''>('')
 const dialogRef = ref<HTMLDialogElement | null>(null)
 const previewCard = ref<CardDto | null>(null)
 const previewLoading = ref(false)
+const loadFailed = ref(false)
+
+const view = computed<LogbookView>(() => {
+  if (entries.value.length) return 'list'
+  if (loading.value) return 'loading'
+  return loadFailed.value ? 'loadFailed' : 'empty'
+})
 
 // Lock body scroll while the dialog is open. Compensate for the removed
 // scrollbar by padding the body so the layout doesn't shift on desktop.
@@ -34,14 +47,18 @@ function unlockBodyScroll() {
 }
 
 async function openPreview(cardId: string) {
+  const request = ++latestPreview
   previewCard.value = null
   previewLoading.value = true
   lockBodyScroll()
   dialogRef.value?.showModal()
   try {
-    previewCard.value = await cardsApi.getCard(cardId)
+    const card = await cardsApi.getCard(cardId)
+    if (request === latestPreview) previewCard.value = card
+  } catch {
+    if (request === latestPreview) closePreview()
   } finally {
-    previewLoading.value = false
+    if (request === latestPreview) previewLoading.value = false
   }
 }
 
@@ -62,7 +79,9 @@ onBeforeUnmount(() => {
 })
 
 async function load(reset: boolean) {
+  const request = ++latestLoad
   loading.value = true
+  loadFailed.value = false
   try {
     const page = await reviewsApi.getLogbook({
       limit: 50,
@@ -70,10 +89,19 @@ async function load(reset: boolean) {
       rating: ratingFilter.value || undefined,
       mode: modeFilter.value || undefined,
     })
+    if (request !== latestLoad) return
     entries.value = reset ? page.entries : [...entries.value, ...page.entries]
     nextCursor.value = page.nextCursor
+  } catch {
+    if (request !== latestLoad) return
+    loadFailed.value = true
+    // What is listed belongs to the previous filter; only a failed "load more" may keep it.
+    if (reset) {
+      entries.value = []
+      nextCursor.value = null
+    }
   } finally {
-    loading.value = false
+    if (request === latestLoad) loading.value = false
   }
 }
 
@@ -127,11 +155,11 @@ function fmtTime(iso: string) {
     </AppCard>
 
     <AppCard padding="sm">
-      <ul v-if="entries.length" class="divide-y divide-brand-100 dark:divide-surface-dark-muted">
+      <ul v-if="view === 'list'" class="divide-y divide-brand-100 dark:divide-surface-dark-muted">
         <li
           v-for="e in entries"
           :key="e.id"
-          class="flex flex-wrap items-baseline justify-between gap-2 py-3 px-2 -mx-2 cursor-pointer rounded transition hover:bg-brand-50 dark:hover:bg-surface-dark-hover"
+          class="flex flex-wrap items-baseline justify-between gap-2 py-3 px-2 -mx-2 cursor-pointer rounded transition hover:bg-brand-50 dark:hover:bg-surface-dark"
           role="button"
           tabindex="0"
           @click="openPreview(e.cardId)"
@@ -151,8 +179,22 @@ function fmtTime(iso: string) {
           </div>
         </li>
       </ul>
-      <p v-else class="py-8 text-center text-ink-muted">{{ t('logbook.empty') }}</p>
+      <div
+        v-else-if="view === 'loadFailed'"
+        class="flex flex-col items-center gap-3 py-8"
+        role="alert"
+      >
+        <p class="text-ink-muted">{{ t('logbook.loadFailed') }}</p>
+        <AppButton @click="load(true)">{{ t('review.retry') }}</AppButton>
+      </div>
+      <p v-else class="py-8 text-center text-ink-muted">
+        {{ t(view === 'loading' ? 'common.loading' : 'logbook.empty') }}
+      </p>
     </AppCard>
+
+    <p v-if="loadFailed && entries.length" class="mt-4 text-center text-ink-muted" role="alert">
+      {{ t('logbook.loadFailed') }}
+    </p>
 
     <div v-if="nextCursor" class="mt-4 flex justify-center">
       <AppButton variant="secondary" :disabled="loading" @click="load(false)">

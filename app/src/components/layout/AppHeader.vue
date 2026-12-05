@@ -30,9 +30,24 @@ async function onLogout() {
         <span>Sprache</span>
       </RouterLink>
       <nav class="hidden gap-1 md:flex">
-        <RouterLink to="/" class="rounded-md px-3 py-1.5 text-sm hover:bg-surface-muted dark:hover:bg-surface-dark-muted" active-class="text-brand-500">{{ t('header.today') }}</RouterLink>
-        <RouterLink to="/logbook" class="rounded-md px-3 py-1.5 text-sm hover:bg-surface-muted dark:hover:bg-surface-dark-muted" active-class="text-brand-500">{{ t('header.logbook') }}</RouterLink>
-        <RouterLink to="/settings" class="rounded-md px-3 py-1.5 text-sm hover:bg-surface-muted dark:hover:bg-surface-dark-muted" active-class="text-brand-500">{{ t('header.settings') }}</RouterLink>
+        <RouterLink
+          to="/"
+          class="rounded-md px-3 py-1.5 text-sm hover:bg-surface-muted dark:hover:bg-surface-dark-muted"
+          active-class="text-brand-500"
+          >{{ t('header.today') }}</RouterLink
+        >
+        <RouterLink
+          to="/logbook"
+          class="rounded-md px-3 py-1.5 text-sm hover:bg-surface-muted dark:hover:bg-surface-dark-muted"
+          active-class="text-brand-500"
+          >{{ t('header.logbook') }}</RouterLink
+        >
+        <RouterLink
+          to="/settings"
+          class="rounded-md px-3 py-1.5 text-sm hover:bg-surface-muted dark:hover:bg-surface-dark-muted"
+          active-class="text-brand-500"
+          >{{ t('header.settings') }}</RouterLink
+        >
       </nav>
       <div class="flex items-center gap-3">
         <ThemeToggle />

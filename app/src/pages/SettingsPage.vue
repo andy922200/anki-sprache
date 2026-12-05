@@ -44,12 +44,12 @@ const defaultModelsByProvider: Record<LlmProvider, string> = {
 
 const defaultModelForProvider = computed(() => {
   const p = draft.value?.preferredLlmProvider
-  return p ? defaultModelsByProvider[p] : 'provider default'
+  return p ? defaultModelsByProvider[p] : t('settings.providerDefault')
 })
 
 const modelPlaceholder = computed(() => {
   const p = draft.value?.preferredLlmProvider
-  return p ? defaultModelsByProvider[p] : 'Pick a provider first'
+  return p ? defaultModelsByProvider[p] : t('settings.pickProviderFirst')
 })
 
 function languageOptionLabel(l: LanguageDto): string {

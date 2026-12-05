@@ -31,8 +31,7 @@ const classes = computed(() => {
     primary: 'bg-brand-500 text-white hover:bg-brand-600 active:bg-brand-700',
     secondary:
       'bg-surface-muted text-ink hover:bg-brand-100 dark:bg-surface-dark-muted dark:text-ink-invert dark:hover:bg-brand-700',
-    ghost:
-      'text-ink hover:bg-surface-muted dark:text-ink-invert dark:hover:bg-surface-dark-muted',
+    ghost: 'text-ink hover:bg-surface-muted dark:text-ink-invert dark:hover:bg-surface-dark-muted',
     danger: 'bg-red-500 text-white hover:bg-red-600',
   }
   return [...base, sizes[props.size], variants[props.variant], props.block ? 'w-full' : ''].join(

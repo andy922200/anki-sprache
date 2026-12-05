@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth.store'
 import { useUiStore } from '@/stores/ui.store'
+import { useIsDark } from '@/composables/useTheme'
 import * as authApi from '@/api/auth.api'
+import { loadGoogleIdentity } from '@/utils/googleIdentity'
 import AppCard from '@/components/common/AppCard.vue'
 import ThemeToggle from '@/components/common/ThemeToggle.vue'
 
@@ -13,16 +15,35 @@ const ui = useUiStore()
 const router = useRouter()
 const route = useRoute()
 const { t } = useI18n()
+const { isDark } = useIsDark()
 
 const buttonEl = ref<HTMLDivElement | null>(null)
 const loading = ref(false)
+// Set once initialize() has run; the button cannot be drawn before that.
+let readyGoogleId: typeof google.accounts.id | null = null
 
-onMounted(() => {
-  if (!window.google?.accounts?.id) {
+const renderGoogleButton = (): void => {
+  if (!readyGoogleId || !buttonEl.value) return
+  readyGoogleId.renderButton(buttonEl.value, {
+    type: 'standard',
+    theme: isDark.value ? 'outline_dark' : 'outline',
+    size: 'large',
+    shape: 'pill',
+    width: 280,
+  })
+}
+
+watch(isDark, renderGoogleButton)
+
+onMounted(async () => {
+  const googleId = await loadGoogleIdentity()
+  // The page was left while the script was still loading.
+  if (!buttonEl.value) return
+  if (!googleId) {
     ui.toast('error', t('login.scriptNotLoaded'))
     return
   }
-  window.google.accounts.id.initialize({
+  googleId.initialize({
     client_id: import.meta.env.VITE_GOOGLE_CLIENT_ID,
     callback: async (response: google.accounts.id.CredentialResponse) => {
       if (!response.credential) return
@@ -40,15 +61,8 @@ onMounted(() => {
       }
     },
   })
-  if (buttonEl.value) {
-    window.google.accounts.id.renderButton(buttonEl.value, {
-      type: 'standard',
-      theme: 'outline',
-      size: 'large',
-      shape: 'pill',
-      width: 280,
-    })
-  }
+  readyGoogleId = googleId
+  renderGoogleButton()
 })
 </script>
 
@@ -66,7 +80,8 @@ onMounted(() => {
         </h1>
         <p class="mb-6 text-sm text-ink-muted">{{ t('login.subtitle') }}</p>
         <div class="flex justify-center">
-          <div ref="buttonEl" />
+          <!-- A dark page puts an opaque white backdrop behind Google's light-scheme iframe. -->
+          <div ref="buttonEl" class="scheme-light" />
         </div>
         <p v-if="loading" class="mt-4 text-sm text-ink-muted">{{ t('login.signingIn') }}</p>
       </AppCard>
