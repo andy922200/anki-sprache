@@ -1,16 +1,22 @@
-import { watch } from 'vue'
+import { readonly, ref, watch, type Ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useUiStore, type ThemePref } from '@/stores/ui.store'
 
 const STORAGE_KEY = 'theme'
+const isDark = ref(false)
 
 function getSystemPrefersDark(): boolean {
   return window.matchMedia('(prefers-color-scheme: dark)').matches
 }
 
 function applyTheme(pref: ThemePref) {
-  const isDark = pref === 'DARK' || (pref === 'SYSTEM' && getSystemPrefersDark())
-  document.documentElement.classList.toggle('dark', isDark)
+  isDark.value = pref === 'DARK' || (pref === 'SYSTEM' && getSystemPrefersDark())
+  document.documentElement.classList.toggle('dark', isDark.value)
+}
+
+/** The theme actually on screen, with `SYSTEM` already resolved. */
+export function useIsDark(): { isDark: Readonly<Ref<boolean>> } {
+  return { isDark: readonly(isDark) }
 }
 
 export function useTheme() {

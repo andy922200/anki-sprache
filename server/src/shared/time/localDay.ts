@@ -20,6 +20,15 @@ export function localDateFor(tz: string, now: Date): string {
   return inZone(tz, now).format('YYYY-MM-DD')
 }
 
+/**
+ * The `DailyGenerationLog.generationDate` value for `now`: the calendar date in `tz`, as UTC
+ * midnight (how Prisma reads and writes `@db.Date`). Every reader and writer of that column goes
+ * through here, otherwise they disagree on which day is "today".
+ */
+export function generationDateFor(tz: string, now: Date): Date {
+  return new Date(`${localDateFor(tz, now)}T00:00:00.000Z`)
+}
+
 /** Hour of day (0-23) of `now` in `tz`. */
 export function localHourFor(tz: string, now: Date): number {
   return inZone(tz, now).hour()

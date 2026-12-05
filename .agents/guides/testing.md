@@ -19,11 +19,14 @@
 pnpm --filter ./app test               # 前端
 pnpm --filter ./server test            # 後端
 pnpm --filter ./server test:watch      # 後端 watch 模式
+pnpm --filter ./server test:r2         # 實際連 R2（需 server/.env；見下方說明）
 ```
+
+`test:r2` 跑 `r2.live.test.ts`：在 `server/.env` 指向的 bucket 寫入一個 `verify/` 開頭的物件後刪除，bucket 名稱不是 `-dev` 結尾就拒絕執行。`pnpm test` 會略過它。升級 `@aws-sdk/client-s3` 或改 `r2.ts` 後要跑。
 
 ## 現況
 
-- 後端已有測試：`cards.service.test.ts`、`cards.routes.test.ts`、`generation.service.test.ts`、`generation.routes.test.ts`、`reviews.routes.test.ts`、`users.routes.test.ts`、`shared/llm/prompts/dailyWords.test.ts`、`shared/time/localDay.test.ts`、`shared/time/timezone.test.ts`。
+- 後端已有測試（都放在受測檔旁的 `__tests__/`）：`app.test.ts`（以替身 plugin 啟動真正的 `buildApp()`，驗證訪客 IP、登入限流、API 文件頁與 OpenAPI 欄位、OpenAPI 的驗證標示、正式環境不提供 `/docs`、驗證錯誤格式、啟動時無棄用選項）、`cards.service.test.ts`、`cards.routes.test.ts`、`generation.service.test.ts`、`generation.routes.test.ts`、`reviews.routes.test.ts`、`users.routes.test.ts`、`dailyWords.test.ts`、`anthropic.test.ts`（真正的 SDK 配假的 `fetch`）、`localDay.test.ts`、`timezone.test.ts`、`r2.test.ts`（真正的 AWS SDK 配假的網路層，涵蓋 R2 回應的 XML 解析與上傳、刪除請求）。
 - 前端已有測試：`stores/__tests__/cards.store.spec.ts`（Pinia store，以 `vi.hoisted` + `vi.mock` 替換 `@/api/*`）、`composables/__tests__/useTimezoneOptions.spec.ts`（composable，直接以 `i18n.global.locale` 切語系）、`pages/__tests__/DashboardPage.spec.ts`（以 `@vue/test-utils` 的 `mount` 掛整頁，stub 子元件、mock `vue-router` 與 API）、`pages/__tests__/SettingsPage.spec.ts`（同樣掛整頁，`global.plugins` 掛 `i18n`，並用假計時器擋掉 toast 的 `setTimeout`）。前端元件測試把 `i18n.global.locale` 設為 `en`，以固定英文文案查按鈕。
 - 後端的慣例是**不連 DB / Redis**：以 `vi.fn()` 手寫 Prisma / Redis 替身。路由測試用 `Fastify()` 搭配 `fastify-type-provider-zod` 的編譯器與 `@fastify/sensible`，再以 `inject` 發請求；會載入 `env.config.ts` 或 BullMQ plugin 的模組要先 `vi.mock`（例：`vi.mock('@/config/env.config.js', () => ({ isDev: true, env: {} }))`），否則 Zod 環境變數校驗會在匯入時失敗。新增後端測試請沿用這個模式。
 - 尚未引入 Playwright / Supertest / Testing Library；如需 E2E 或 API integration test，請先與 owner 討論方向。
@@ -32,7 +35,7 @@ pnpm --filter ./server test:watch      # 後端 watch 模式
 ## 新增測試放置位置
 
 - 前端：與受測檔同層的 `*.spec.ts`，或 `app/src/**/__tests__/` 目錄下。
-- 後端：與受測檔同層的 `server/src/**/*.test.ts`（build 時由 `tsconfig.build.json` 自動排除）。
+- 後端：受測檔旁的 `__tests__/*.test.ts`（build 時由 `tsconfig.build.json` 自動排除）。
 
 ## 手動端到端驗證流程
 

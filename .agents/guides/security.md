@@ -6,7 +6,7 @@
 
 ## 認證流程
 
-1. 前端透過 GIS（`https://accounts.google.com/gsi/client`）取得 ID Token。
+1. 前端透過 GIS（`https://accounts.google.com/gsi/client`）取得 ID Token；腳本由登入頁掛載時經 `app/src/utils/googleIdentity.ts` 動態載入，不寫在 `index.html`。
 2. `POST /auth/google` 帶 idToken → 後端 `google-auth-library` 以 `audience: GOOGLE_CLIENT_ID` 驗簽，並檢查 `payload.email_verified === true`。
 3. 首次登入於交易內建立 `User` + `OAuthAccount` + `UserSettings`。
 4. 簽發 access token（Authorization header）+ refresh token（httpOnly cookie）。
@@ -62,6 +62,8 @@
 
 `@fastify/rate-limit` 於 `preHandler` hook 執行（`server/src/app.ts`），確保 `req.user` 與路由 decorator 已填入後才算 key。
 
+用 IP 當 key 的前提是 `req.ip` 不能由用戶端偽造：`trustProxy` 只信任私有網段（`'uniquelocal'`，即 compose 內網的 `cloudflared`），`req.ip` 取 Cloudflare 附加在 `X-Forwarded-For` 右側的訪客位址。勿改成 `true` 或跳數（跳數在較新的 Fastify 已停用）；API 前方若換成公網位址的反向代理，需把它的網段加進來。
+
 | 範圍 | 限制 | Key |
 |---|---|---|
 | 全域（預設） | 300 req/min | `userId` 或 IP |
@@ -81,6 +83,7 @@
 
 ## 其他防護
 
+- **API 文件**：`/docs` 只在 `NODE_ENV` 不是 `production` 時註冊（`app.ts`），正式環境回 404。
 - **Helmet**：啟用預設安全標頭；CSP 目前未開啟（為允許 GIS 腳本與 LLM SDK XHR），需加強時請同步調整前端 `index.html` 與 cookie 設定。
 - **CORS**：`CORS_ORIGIN` 逗號分隔多來源、`credentials: true`，預設 `http://localhost:5173`。
 - **輸入驗證**：所有路由皆以 Zod schema 驗證；違反回 400 + issues 陣列。
@@ -88,4 +91,4 @@
   - `.env`、`server/.env`、`app/.env` 皆在 `.gitignore`；**不得** commit。
   - 範例值請一律使用 `change-me-*` 占位。
   - `JWT_*_SECRET` 與 `MASTER_KEY` 請以 `openssl` / `crypto.randomBytes(32)` 產生。
-- **前端存儲**：僅主題偏好會寫入 `localStorage`（key: `theme`）；任何 token 或 PII 都**不得**寫入。
+- **前端存儲**：`localStorage` 只寫入主題偏好（key: `theme`）與介面語系（key: `uiLanguage`）；任何 token 或 PII 都**不得**寫入。

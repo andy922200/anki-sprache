@@ -27,8 +27,8 @@
 |---|---|
 | Monorepo | pnpm workspaces（`app/` + `server/`），pnpm 10.33.2 |
 | Frontend | Vue 3.5、TypeScript 6、Vite 8（Rolldown）、Tailwind CSS 4、Pinia 3、Vue Router 5、vue-i18n 11、Axios 1.15 |
-| Backend | Fastify 5.8、Prisma 7（Rust-free + driver adapter）、PostgreSQL 18、Redis 7、BullMQ 5、ts-fsrs 5.3、Zod 4、Pino 10、jsonwebtoken 9 |
-| LLM SDKs | `@anthropic-ai/sdk` 0.90、`openai` 6、`@google/generative-ai` 0.24（deprecated，待遷移至 `@google/genai`）、`google-auth-library` 10 |
+| Backend | Fastify 5.12、Prisma 7（Rust-free + driver adapter）、PostgreSQL 18、Redis 7、BullMQ 5、ts-fsrs 5.3、Zod 4、Pino 10、jsonwebtoken 9 |
+| LLM SDKs | `@anthropic-ai/sdk` 0.91、`openai` 6、`@google/generative-ai` 0.24（deprecated，待遷移至 `@google/genai`）、`google-auth-library` 10 |
 | 音檔 | Google Cloud Text-to-Speech（REST）、Cloudflare R2（經 `@aws-sdk/client-s3`） |
 | 安全 | `@fastify/helmet`、`@fastify/cors` 11、`@fastify/rate-limit`、`@fastify/cookie`、AES-256-GCM |
 | 風格 / Lint | ESLint 10 + Prettier 3.8（前端）、Biome 2（後端）、EditorConfig |
@@ -45,11 +45,11 @@ anki-sprache/
 │       ├── components/     # layout / cards / common
 │       ├── stores/         # Pinia: auth / cards / settings / ui
 │       ├── api/            # 8 個 API client 模組
-│       ├── composables/    # useAxios / useTheme
+│       ├── composables/    # useAxios / useTheme / useTimezoneOptions
 │       ├── i18n/locales/   # en.json、zh-TW.json
 │       ├── router/         # 路由 + 守衛
-│       ├── types/          # domain DTO
-│       └── utils/          # gender.ts：依語言挑冠詞（德文 der/die/das、葡文 o/a）
+│       ├── types/          # domain DTO、google-identity.d.ts（補官方型別缺的按鈕主題）
+│       └── utils/          # gender.ts（依語言挑冠詞：德文 der/die/das、葡文 o/a）、googleIdentity.ts
 ├── server/                 # Fastify API + BullMQ worker
 │   ├── prisma.config.ts    # Prisma 7 設定檔（datasource URL、migrations、seed）
 │   ├── src/

@@ -4,7 +4,7 @@ import {
   OFFSET_DEFAULT_ZONES,
   parseFixedOffset,
   planTimezoneFix,
-} from './timezone.js'
+} from '../timezone.js'
 
 describe('isValidTimezone', () => {
   it.each([

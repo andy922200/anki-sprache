@@ -16,7 +16,7 @@
 
 ## 新增功能的既定路徑
 
-- **新增後端路由**：於 `server/src/modules/<domain>/` 建立 `*.routes.ts` + `*.service.ts` + `*.schema.ts`（Zod），並在 `server/src/app.ts` 統一註冊；務必附 response schema 以讓 `/docs` 自動生成正確。
+- **新增後端路由**：於 `server/src/modules/<domain>/` 建立 `*.routes.ts` + `*.service.ts` + `*.schema.ts`（Zod），並在 `server/src/app.ts` 統一註冊；務必附 response schema 以讓 `/docs` 自動生成正確。`/docs` 預設每個路由都要帶 Bearer token，不需驗證的路由要在 schema 加 `security: []`。
 - **後端模組定義**：`server/src/modules/<name>/` 是一個領域模組，對應 `app.ts` 註冊的**一組路由前綴**；前綴只在 `app.ts` 設定，模組內部路由寫相對路徑。
   - 模組檔案：`*.routes.ts`（HTTP + Zod）、`*.service.ts`（不依賴 HTTP 的邏輯，供路由與 worker 共用）、必要時 `*.schema.ts`。
   - 模組之間不互相 import，沒有例外；跨模組共用的邏輯放 `shared/`（例如 `cards`、`generation` 共用的 `shared/audio/pruneExamples.ts`）。
@@ -66,4 +66,4 @@
 | POST | `/generate/more` | ✅ | 追加 N 張卡；`fillShortfall: true` 為補足，見 [generation.md](./generation.md) |
 | GET | `/generate/status` | ✅ | 生成狀態 + 近期錯誤 |
 | GET | `/health` | ❌ | 健康檢查 |
-| GET | `/docs` | ❌ | Swagger UI |
+| GET | `/docs` | ❌ | Swagger UI（正式環境不提供） |

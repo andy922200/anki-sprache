@@ -10,6 +10,7 @@ import {
 } from '@/config/limits.config.js'
 import { RATE_LIMITS } from '@/config/rate-limit.config.js'
 import { llmProviderSchema } from '@/shared/schemas/enums.js'
+import { generationDateFor, localDateFor } from '@/shared/time/localDay.js'
 import { noNewWordsKey, shortStreakKey } from './generation.service.js'
 
 /**
@@ -43,6 +44,16 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
   const topUpsKey = (userId: string, day: string) => `gen:top-ups:${userId}:${day}`
   const topUpsLeft = async (userId: string, day: string) =>
     Math.max(0, MAX_DAILY_TOP_UPS - Number((await app.redis.get(topUpsKey(userId, day))) ?? 0))
+
+  /** The user's current local day: `day` for Redis keys, `generationDate` for the DB and jobs. */
+  const todayFor = async (userId: string) => {
+    const { timezone } = await app.prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      select: { timezone: true },
+    })
+    const now = new Date()
+    return { day: localDateFor(timezone, now), generationDate: generationDateFor(timezone, now) }
+  }
 
   // Scope LLM-facing rate limit buckets by the user's currently selected
   // provider+model so switching model gives the user a fresh bucket.
@@ -83,10 +94,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const userId = req.user!.userId
       const force = req.query.force === true
-      const today = new Date()
-      const dateOnly = new Date(
-        `${today.toISOString().slice(0, 10)}T00:00:00.000Z`,
-      )
+      const { generationDate } = await todayFor(userId)
 
       const settings = await app.prisma.userSettings.findUniqueOrThrow({
         where: { userId },
@@ -95,7 +103,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
         where: {
           userId_generationDate_languageCode: {
             userId,
-            generationDate: dateOnly,
+            generationDate,
             languageCode: settings.targetLanguageCode,
           },
         },
@@ -155,7 +163,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
       await app.redis.del(noNewWordsKey(userId))
       const job = await app.queues.userGeneration.add('generateForUser', {
         userId,
-        generationDate: today.toISOString(),
+        generationDate: generationDate.toISOString(),
         excludeCardIds: force && existing ? existing.cardIds : undefined,
       })
       reply.code(202)
@@ -184,8 +192,8 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
       const settings = await app.prisma.userSettings.findUniqueOrThrow({
         where: { userId },
       })
-      const today = new Date().toISOString().slice(0, 10)
-      const topUps = await topUpsLeft(userId, today)
+      const { day, generationDate } = await todayFor(userId)
+      const topUps = await topUpsLeft(userId, day)
       const streak = Number((await app.redis.get(shortStreakKey(userId))) ?? 0)
       const suggestHigherLevel = streak >= SHORT_STREAK_HINT_THRESHOLD
       const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000)
@@ -194,7 +202,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
         where: {
           userId_generationDate_languageCode: {
             userId,
-            generationDate: new Date(`${today}T00:00:00.000Z`),
+            generationDate,
             languageCode: settings.targetLanguageCode,
           },
         },
@@ -294,12 +302,12 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
       }
 
       // Must have a daily deck already so we know what to extend
-      const today = new Date()
+      const { day, generationDate } = await todayFor(userId)
       const existing = await app.prisma.dailyGenerationLog.findUnique({
         where: {
           userId_generationDate_languageCode: {
             userId,
-            generationDate: new Date(`${today.toISOString().slice(0, 10)}T00:00:00.000Z`),
+            generationDate,
             languageCode: settings.targetLanguageCode,
           },
         },
@@ -309,7 +317,6 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
       }
 
       if (req.body.fillShortfall) {
-        const day = today.toISOString().slice(0, 10)
         if ((await topUpsLeft(userId, day)) === 0) throw app.httpErrors.conflict('TOP_UP_LIMIT')
         const used = await app.redis.incr(topUpsKey(userId, day))
         if (used === 1) await app.redis.expire(topUpsKey(userId, day), 2 * 24 * 60 * 60)
@@ -318,7 +325,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
       await app.redis.del(noNewWordsKey(userId))
       const job = await app.queues.userGeneration.add('generateMoreForUser', {
         userId,
-        generationDate: today.toISOString(),
+        generationDate: generationDate.toISOString(),
         mode: 'ADDITIONAL',
         count: req.body.count,
       })

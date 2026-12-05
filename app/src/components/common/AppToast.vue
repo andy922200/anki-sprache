@@ -16,7 +16,8 @@ const { toasts } = storeToRefs(ui)
         :class="{
           'bg-red-500 text-white': t.kind === 'error',
           'bg-emerald-500 text-white': t.kind === 'success',
-          'bg-surface-muted text-ink dark:bg-surface-dark-muted dark:text-ink-invert': t.kind === 'info',
+          'bg-surface-muted text-ink dark:bg-surface-dark-muted dark:text-ink-invert':
+            t.kind === 'info',
         }"
         @click="ui.dismiss(t.id)"
       >

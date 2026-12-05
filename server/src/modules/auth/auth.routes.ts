@@ -21,7 +21,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     '/google',
     {
       config: { rateLimit: RATE_LIMITS.authGoogle },
-      schema: { body: googleLoginSchema, response: { 200: authResponseSchema } },
+      schema: { security: [], body: googleLoginSchema, response: { 200: authResponseSchema } },
     },
     async (req, reply) => {
       const { idToken } = req.body
@@ -53,7 +53,7 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     '/refresh',
     {
       config: { rateLimit: RATE_LIMITS.authRefresh },
-      schema: { response: { 200: z.object({ accessToken: z.string() }) } },
+      schema: { security: [], response: { 200: z.object({ accessToken: z.string() }) } },
     },
     async (req, reply) => {
       const token = req.cookies[REFRESH_COOKIE]
