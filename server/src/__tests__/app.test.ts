@@ -125,6 +125,34 @@ describe('API docs', () => {
       expect.arrayContaining(['/auth/google', '/me/', '/cards/today', '/generate/today']),
     )
   })
+
+  it('describes request and response fields, not Zod internals', async () => {
+    const { paths } = (await app.inject({ url: '/docs/json' })).json()
+
+    expect(paths['/auth/google'].post.requestBody.content['application/json'].schema).toMatchObject(
+      {
+        type: 'object',
+        required: ['idToken'],
+        properties: { idToken: { type: 'string', minLength: 10 } },
+      },
+    )
+    expect(paths['/me/'].get.responses['200'].content['application/json'].schema).toMatchObject({
+      properties: { email: { type: 'string', format: 'email' } },
+    })
+    expect(paths['/me/llm-keys/{provider}'].put.parameters).toEqual([
+      expect.objectContaining({ in: 'path', name: 'provider', required: true }),
+    ])
+    expect(paths['/generate/today'].post.parameters).toEqual([
+      expect.objectContaining({ in: 'query', name: 'force', schema: { type: 'string' } }),
+    ])
+  })
+
+  it('serves the OpenAPI document as YAML too', async () => {
+    const res = await app.inject({ url: '/docs/yaml' })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.body).toMatch(/^openapi: 3\./)
+  })
 })
 
 describe('request validation', () => {

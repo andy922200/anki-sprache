@@ -7,6 +7,7 @@ import cookie from '@fastify/cookie'
 import swagger from '@fastify/swagger'
 import swaggerUi from '@fastify/swagger-ui'
 import {
+  jsonSchemaTransform,
   serializerCompiler,
   validatorCompiler,
   type ZodTypeProvider,
@@ -74,6 +75,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // OpenAPI docs
   await app.register(swagger, {
+    transform: jsonSchemaTransform,
     openapi: {
       info: { title: 'Anki-Sprache API', version: '0.1.0' },
       servers: [{ url: `http://localhost:${env.PORT}` }],
