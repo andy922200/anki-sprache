@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@/generated/prisma/client.js'
 import type { Redis } from 'ioredis'
+import { RELEASE_SCRIPT } from '@/shared/lock/redisLock.js'
 
 // Plain function (not vi.fn): vitest's settled-result tracking leaves rejected mock promises unhandled.
 const calls: unknown[] = []
@@ -22,6 +23,16 @@ interface FakeExample {
   text: string
   cefrLevel: string
   translations: { id: string }[]
+}
+
+// The lock is released with the token it was taken with, never by a bare delete.
+function expectLockReleased(
+  redis: { set: { mock: { calls: unknown[][] } }; eval: unknown },
+  key: string,
+) {
+  const token = redis.set.mock.calls[0]?.[1]
+  expect(token).toEqual(expect.any(String))
+  expect(redis.eval).toHaveBeenCalledWith(RELEASE_SCRIPT, 1, key, token)
 }
 
 function setup(opts: { translations?: string[]; examples?: FakeExample[] }) {
@@ -59,7 +70,12 @@ function setup(opts: { translations?: string[]; examples?: FakeExample[] }) {
     },
     $transaction: vi.fn(async (cb: (t: typeof tx) => Promise<void>) => cb(tx)),
   }
-  const redis = { set: vi.fn(async () => 'OK'), del: vi.fn(), keys: vi.fn(async () => []) }
+  const redis = {
+    set: vi.fn(async () => 'OK'),
+    eval: vi.fn(async () => 1),
+    del: vi.fn(),
+    keys: vi.fn(async () => []),
+  }
   const run = () =>
     ensureCardExamples(prisma as unknown as PrismaClient, redis as unknown as Redis, 'u1', 'c1')
   return { run, prisma, redis, created, usage, tx }
@@ -102,7 +118,7 @@ describe('ensureCardExamples', () => {
     expect(created).toHaveLength(2)
     expect(created[0]).toMatchObject({ data: { cefrLevel: 'B1', orderIndex: 0 } })
     expect(usage).toEqual([expect.objectContaining({ success: true })])
-    expect(redis.del).toHaveBeenCalledWith('lock:ensure-examples:c1:B1:en')
+    expectLockReleased(redis, 'lock:ensure-examples:c1:B1:en')
   })
 
   it('only translates existing same-level examples that lack a native translation', async () => {
@@ -133,7 +149,7 @@ describe('ensureCardExamples', () => {
     expect(usage).toEqual([
       expect.objectContaining({ success: false, errorCode: 'LLM_RATE_LIMITED' }),
     ])
-    expect(redis.del).toHaveBeenCalledWith('lock:ensure-examples:c1:B1:en')
+    expectLockReleased(redis, 'lock:ensure-examples:c1:B1:en')
   })
 
   it('rejects a response missing required examples', async () => {

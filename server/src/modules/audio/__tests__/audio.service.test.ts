@@ -35,7 +35,7 @@ function spokenTextOf(card: CardRow): Promise<string | undefined> {
       update: vi.fn(async () => ({})),
     },
   }
-  const redis = { set: vi.fn(async () => 'OK'), del: vi.fn(async () => 1) }
+  const redis = { set: vi.fn(async () => 'OK'), eval: vi.fn(async () => 1) }
 
   return ensureAudio(
     prisma as unknown as PrismaClient,

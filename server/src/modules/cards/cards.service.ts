@@ -3,6 +3,7 @@ import { EXAMPLES_PER_LEVEL_TARGET } from '@/config/limits.config.js'
 import type { CEFR, PrismaClient } from '@/generated/prisma/client.js'
 import { pruneExamples } from '@/shared/audio/pruneExamples.js'
 import { LlmRequestError, toLlmRequestError } from '@/shared/llm/errors.js'
+import { acquireLock } from '@/shared/lock/redisLock.js'
 import { extractJson } from '@/shared/llm/json.js'
 import { getAdapterForUser } from '@/shared/llm/llmClient.js'
 import {
@@ -96,8 +97,8 @@ export async function ensureCardExamples(
   }
 
   const lockKey = `lock:ensure-examples:${cardId}:${cefrLevel}:${native}`
-  const acquired = await redis.set(lockKey, '1', 'EX', LOCK_TTL_SECONDS, 'NX')
-  if (!acquired) {
+  const lock = await acquireLock(redis, lockKey, LOCK_TTL_SECONDS)
+  if (!lock) {
     const deadline = Date.now() + LOCK_WAIT_TIMEOUT_MS
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, LOCK_POLL_INTERVAL_MS))
@@ -227,6 +228,6 @@ export async function ensureCardExamples(
     const cacheKeys = await redis.keys(`cards:due:${userId}:*`)
     if (cacheKeys.length) await redis.del(...cacheKeys)
   } finally {
-    await redis.del(lockKey)
+    await lock.release()
   }
 }

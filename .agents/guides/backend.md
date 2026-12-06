@@ -26,13 +26,13 @@
 ## 既有工具必用
 
 - **FSRS 排程**：一切 `UserCardState` 更新必經 `server/src/shared/fsrs/scheduler.ts`；前端**不得**自行計算下次到期日。`elapsed_days` 已在 scheduler 內部以 `(now - last_review)` 即時計算，**不要**新增回對應的 Prisma 欄位（ts-fsrs v5 已標 `@deprecated`、v6 將移除）。
-- **BullMQ Queue**：新增佇列於 `shared/plugins/bullmq.plugin.ts` 註冊；生成類任務必搭 Redis 鎖（`SET ... NX`）避免同 `userId + date` 重複執行。
+- **BullMQ Queue**：新增佇列於 `shared/plugins/bullmq.plugin.ts` 註冊；生成類任務必搭 Redis 鎖避免同 `userId + date` 重複執行，一律用 `shared/lock/redisLock.ts` 的 `acquireLock()`，不要直接 `SET ... NX` 再 `DEL`：它以隨機 token 當值、工作進行中每 TTL 的三分之一續期（所以 TTL 不必涵蓋 LLM 的最壞耗時，行程當掉後最多一個 TTL 就釋放），`release()` 只刪自己持有的鎖。
 - **LLM 呼叫**：統一透過 `shared/llm/llmClient.ts` 工廠 + `retry.ts` 指數退避，prompt 放 `shared/llm/prompts/`；每次呼叫都必須寫入 `LlmUsageLog`（成功 / 失敗皆是）。
 - **逾時與重試**：每個轉接層只留一層重試，`attempts` 就是總嘗試次數（預設 3；互動式呼叫傳 1）。OpenAI / Anthropic 關掉 SDK 內建重試（`maxRetries: 0`），改在每次請求依 `attempts` 設定；Google 的 SDK 本身不重試，仍走 `retry.ts`。每次嘗試預設最多 45 秒（`shared/llm/limits.ts`），呼叫端可用 `timeoutMs` 縮短（例句補齊 25 秒，要小於前端等待的 30 秒）。TTS 每次請求 8 秒。新增呼叫外部服務的程式要設逾時，且不要在 SDK 內建重試之上再疊一層。
 - **Prisma Client 實例化**：Prisma 7 強制使用 driver adapter。**所有** `new PrismaClient()` 呼叫（`prisma.plugin.ts`、`worker.ts`、`prisma/seed.ts`，以及 `scripts/audit-audio.ts`、`scripts/backfill-pt-gender.ts`）都必須傳入 `new PrismaPg({ connectionString: ... })`，且 `DATABASE_URL` 來源是 `prisma.config.ts`（migrate / seed）或 `env.DATABASE_URL`（runtime / 腳本）。
 - **每日單字生成**：改動 `generation.service.ts` 前先讀 [generation.md](./generation.md)，守住其中的順序與不變量。
 - **TTS 音檔**：一律經 `modules/audio/audio.service.ts` 的 `ensureAudio()`，不要直接呼叫 TTS 或 R2。
-  - 流程：讀到 `audioUrl` 先以 `objectExists` 驗證 R2 上真的有（被外部刪掉就清掉欄位重做）→ Redis 鎖 `tts:lock:<kind>:<id>`（30 秒，拿不到就輪詢等對手結果，最多 20 秒）→ 以 `buildAudioKey(kind, languageCode, text)` 算 content-addressed key，R2 已有就只回寫 URL，沒有才呼叫 `shared/tts` 合成並 `uploadAudio`。
+  - 流程：讀到 `audioUrl` 先以 `objectExists` 驗證 R2 上真的有（被外部刪掉就清掉欄位重做）→ Redis 鎖 `tts:lock:<kind>:<id>`（TTL 30 秒、持續續期，拿不到就輪詢等對手結果，最多 20 秒）→ 以 `buildAudioKey(kind, languageCode, text)` 算 content-addressed key，R2 已有就只回寫 URL，沒有才呼叫 `shared/tts` 合成並 `uploadAudio`。
   - 單字音檔唸的是「冠詞 + 單字」（如 `die Stadt`、`a palavra`），冠詞來自 `shared/languages/articles.ts` 的 `genderArticle()`，與卡片 DTO 的 `article` 是同一份。
   - 例句會被 LLM 重新生成，其音檔不會去重；刪音檔或換語言時用 [setup-and-commands.md](./setup-and-commands.md) 的維護腳本清孤兒。
   - 本機 dev 與正式環境用不同 R2 bucket（設在各自的 `.env`），避免 dev 播放產生的例句音檔污染正式桶。
@@ -66,7 +66,7 @@
 | GET | `/cards/today` | ✅ | 今日碰過的卡（當日生成卡組 ∪ 使用者時區當天已複習的卡，無論是否到期）；練習模式用 |
 | GET | `/cards/due` | ✅ | 到期卡，上限為 `UserSettings.maxDueCards`；60 秒 Redis 快取 |
 | GET | `/cards/:id` | ✅ | 單卡，支援 ETag 304 |
-| POST | `/cards/:id/examples/ensure` | ✅ | 即時補齊該卡在使用者 CEFR + 母語下缺的例句／翻譯；用請求者自己的 BYOK；同一張卡同時請求回 409 `EXAMPLES_GENERATION_IN_PROGRESS`（Redis 鎖 60 秒），LLM 失敗回 424（`LLM_RATE_LIMITED`、`LLM_INVALID_RESPONSE` 等） |
+| POST | `/cards/:id/examples/ensure` | ✅ | 即時補齊該卡在使用者 CEFR + 母語下缺的例句／翻譯；用請求者自己的 BYOK；同一張卡同時請求回 409 `EXAMPLES_GENERATION_IN_PROGRESS`（Redis 鎖，TTL 60 秒、持續續期），LLM 失敗回 424（`LLM_RATE_LIMITED`、`LLM_INVALID_RESPONSE` 等） |
 | POST | `/audio/lemma/:cardId` | ✅ | 確保單字音檔存在並回傳 `audioUrl`，必要時合成 |
 | POST | `/audio/examples/:exampleId` | ✅ | 同上，對象為例句 |
 | POST | `/reviews` | ✅ | 寫入後失效快取 |

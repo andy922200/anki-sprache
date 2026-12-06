@@ -111,6 +111,7 @@ function setup(
   }
   const redis = {
     set: vi.fn(async () => 'OK'),
+    eval: vi.fn(async () => 1),
     del: vi.fn(),
     keys: vi.fn(async () => []),
     smembers: vi.fn(async () => recentlyRejected),
