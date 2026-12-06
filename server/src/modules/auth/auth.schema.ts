@@ -2,6 +2,9 @@ import { z } from 'zod'
 
 export const googleLoginSchema = z.object({
   idToken: z.string().min(10),
+  // Only a hint for a first-time login; an unusable value must not block signing in, so it is
+  // checked by the service (which ignores it) rather than rejected here.
+  timezone: z.string().max(50).optional(),
 })
 export type GoogleLoginInput = z.infer<typeof googleLoginSchema>
 

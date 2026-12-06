@@ -51,7 +51,7 @@
 
 | Method | 路徑 | 需登入 | 備註 |
 |---|---|---|---|
-| POST | `/auth/google` | ❌ | Google ID Token 登入 |
+| POST | `/auth/google` | ❌ | Google ID Token 登入；可帶 `timezone`，僅新帳號建立時採用（無效值忽略） |
 | POST | `/auth/refresh` | ❌（需 cookie） | Refresh rotation |
 | POST | `/auth/logout` | ✅ | 撤銷 refresh token |
 | GET | `/me` | ✅ | 個人資料 |
