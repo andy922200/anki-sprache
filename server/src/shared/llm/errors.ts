@@ -23,8 +23,18 @@ export class LlmRequestError extends Error {
   }
 }
 
+/** The model stopped because it hit the output cap, so what it said is a half-written answer. */
+export class LlmOutputTruncatedError extends Error {
+  constructor() {
+    super('LLM output was cut off at the token limit')
+    this.name = 'LlmOutputTruncatedError'
+  }
+}
+
 export function toLlmRequestError(err: unknown): LlmRequestError {
   if (err instanceof LlmRequestError) return err
+  if (err instanceof LlmOutputTruncatedError)
+    return new LlmRequestError(424, 'LLM_INVALID_RESPONSE', { cause: err })
   const status = (err as { status?: number } | null)?.status
   const options = { cause: err }
   if (status === 429) return new LlmRequestError(424, 'LLM_RATE_LIMITED', options)

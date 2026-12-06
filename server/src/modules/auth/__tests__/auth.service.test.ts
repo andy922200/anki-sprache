@@ -13,9 +13,8 @@ vi.mock('@/config/env.config.js', () => ({
   },
 }))
 
-const { hashRefreshToken, rotateRefreshToken, signRefreshToken } = await import(
-  '../auth.service.js'
-)
+const { hashRefreshToken, rotateRefreshToken, signRefreshToken, upsertUserFromGoogle } =
+  await import('../auth.service.js')
 
 interface TokenRow {
   id: string
@@ -112,5 +111,65 @@ describe('rotateRefreshToken', () => {
 
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
     expect(rows.filter((r) => r.revokedAt === null)).toHaveLength(1)
+  })
+})
+
+describe('upsertUserFromGoogle timezone', () => {
+  const profile = { sub: 'g1', email: 'a@example.com', name: 'Andy' }
+
+  function setupUpsert(existingAccount: { user: object } | null = null) {
+    const tx = {
+      user: { upsert: vi.fn(async () => ({ id: 'u1', email: profile.email })) },
+      oAuthAccount: { create: vi.fn(async () => ({})) },
+      userSettings: { upsert: vi.fn(async () => ({})) },
+    }
+    const prisma = {
+      oAuthAccount: { findUnique: vi.fn(async () => existingAccount) },
+      $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
+    }
+    return { tx, prisma: prisma as unknown as PrismaClient }
+  }
+
+  const createdWith = (tx: ReturnType<typeof setupUpsert>['tx']) =>
+    (tx.user.upsert.mock.calls[0] as unknown as [{ create: object; update: object }])[0]
+
+  it('creates a new user in the browser timezone', async () => {
+    const { tx, prisma } = setupUpsert()
+
+    await upsertUserFromGoogle(prisma, profile, 'Asia/Taipei')
+
+    expect(createdWith(tx).create).toMatchObject({ timezone: 'Asia/Taipei' })
+  })
+
+  it.each([
+    ['none was sent', undefined],
+    ['an empty string', ''],
+    ['a fixed offset', 'UTC+8'],
+    ['an Etc/GMT zone', 'Etc/GMT-8'],
+    ['an unknown zone', 'Asia/Nowhere'],
+  ])('leaves the default when %s', async (_label, timezone) => {
+    const { tx, prisma } = setupUpsert()
+
+    await upsertUserFromGoogle(prisma, profile, timezone)
+
+    expect(createdWith(tx).create).not.toHaveProperty('timezone')
+  })
+
+  it('does not overwrite the timezone of a user who signs in again', async () => {
+    const existing = { id: 'u1', email: profile.email, timezone: 'Europe/Berlin' }
+    const { tx, prisma } = setupUpsert({ user: existing })
+
+    const user = await upsertUserFromGoogle(prisma, profile, 'Asia/Taipei')
+
+    expect(user).toBe(existing)
+    expect(tx.user.upsert).not.toHaveBeenCalled()
+  })
+
+  it('does not overwrite the timezone of an existing email linking a new Google account', async () => {
+    const { tx, prisma } = setupUpsert()
+
+    await upsertUserFromGoogle(prisma, profile, 'Asia/Taipei')
+
+    expect(createdWith(tx).update).not.toHaveProperty('timezone')
   })
 })

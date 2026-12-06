@@ -2,16 +2,13 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { env, isProd } from '@/config/env.config.js'
 import { RATE_LIMITS } from '@/config/rate-limit.config.js'
+import { authResponseSchema, googleLoginSchema } from './auth.schema.js'
 import {
-  googleLoginSchema,
-  authResponseSchema,
-} from './auth.schema.js'
-import {
-  verifyGoogleIdToken,
-  upsertUserFromGoogle,
   issueTokenPairAndStore,
-  rotateRefreshToken,
   revokeRefreshToken,
+  rotateRefreshToken,
+  upsertUserFromGoogle,
+  verifyGoogleIdToken,
 } from './auth.service.js'
 
 const REFRESH_COOKIE = 'refresh_token'
@@ -24,11 +21,11 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: { security: [], body: googleLoginSchema, response: { 200: authResponseSchema } },
     },
     async (req, reply) => {
-      const { idToken } = req.body
+      const { idToken, timezone } = req.body
       const profile = await verifyGoogleIdToken(idToken).catch(() => {
         throw app.httpErrors.unauthorized('Google verification failed')
       })
-      const user = await upsertUserFromGoogle(app.prisma, profile)
+      const user = await upsertUserFromGoogle(app.prisma, profile, timezone)
       const { accessToken, refreshToken, refreshExpiresAt } = await issueTokenPairAndStore(
         app.prisma,
         user,

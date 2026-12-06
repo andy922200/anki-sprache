@@ -111,6 +111,7 @@ function setup(
   }
   const redis = {
     set: vi.fn(async () => 'OK'),
+    eval: vi.fn(async () => 1),
     del: vi.fn(),
     keys: vi.fn(async () => []),
     smembers: vi.fn(async () => recentlyRejected),
@@ -553,5 +554,34 @@ describe('fanOutDailyGeneration', () => {
     await daily({ date: new Date(jobs[0]!.generationDate) })
 
     expect(logged[0]!.generationDate).toEqual(TAIPEI_DAY)
+  })
+})
+
+describe('how much room the LLM gets to answer in', () => {
+  beforeEach(() => {
+    script = []
+  })
+
+  const requestFor = async (count: number) => {
+    script = [['casa']]
+    await setup([], [], { id: 'log1', cardIds: ['today'], provider: 'GOOGLE' }).additional(count)
+    return prompts[0] as { maxTokens?: number; timeoutMs?: number }
+  }
+
+  it('grows with the number of words asked for', async () => {
+    const few = await requestFor(1)
+    const many = await requestFor(30)
+
+    expect(few.maxTokens).toBeGreaterThan(0)
+    expect(many.maxTokens).toBeGreaterThan(few.maxTokens ?? 0)
+    expect(many.timeoutMs).toBeGreaterThan(few.timeoutMs ?? 0)
+  })
+
+  // One word with its two sentences and their translations is about 130-180 Claude tokens;
+  // the old fixed 2048 held only 11-15 words while a deck may ask for 30.
+  it('holds a full 30-word answer', async () => {
+    const many = await requestFor(30)
+
+    expect(many.maxTokens).toBeGreaterThanOrEqual(30 * 180)
   })
 })

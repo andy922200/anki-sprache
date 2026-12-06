@@ -65,7 +65,14 @@
     "shortfallEmptyRetry": "Only {got} of {target} new words this time.\n\nTry again to fill the rest? ({left} left today)",
     "shortfallLimitReached": "No top-ups left today, so the deck stays at {got} new words. Tomorrow's deck is generated automatically; if this keeps happening, raise your CEFR level in Settings.",
     "levelHint": "Your last few decks came up short — you may have covered most common words at this level. Consider raising your CEFR level in Settings.",
-    "levelHintAction": "Open Settings"
+    "levelHintAction": "Open Settings",
+    "timezoneHint": {
+      "message": "Your timezone is still UTC, but this browser is in {zone}. Your day rolls over and new words are generated at 04:00 in your timezone, so UTC would shift both for you.",
+      "accept": "Use this timezone",
+      "keep": "Keep UTC",
+      "saved": "Timezone updated",
+      "failed": "Couldn't update your timezone"
+    }
   },
   "review": {
     "remaining": "{count} remaining",

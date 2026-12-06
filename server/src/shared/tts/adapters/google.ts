@@ -15,6 +15,9 @@ const VOICE_MAP: Record<string, { languageCode: string; name: string }> = {
   es: { languageCode: 'es-ES', name: 'es-ES-Wavenet-B' },
 }
 
+// One word or sentence synthesises in about a second; the audio lock is held for 30 s.
+const TTS_REQUEST_TIMEOUT_MS = 8000
+
 const ENDPOINT = 'https://texttospeech.googleapis.com/v1/text:synthesize'
 
 interface GoogleTtsResponse {
@@ -53,6 +56,7 @@ export function createGoogleTtsAdapter(): TtsAdapter {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify(body),
+          signal: AbortSignal.timeout(TTS_REQUEST_TIMEOUT_MS),
         })
         const json = (await res.json()) as GoogleTtsResponse
         if (!res.ok || !json.audioContent) {

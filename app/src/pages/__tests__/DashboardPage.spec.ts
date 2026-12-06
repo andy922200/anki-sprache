@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/i18n'
+import { useAuthStore } from '@/stores/auth.store'
 import type { CardDto, GenerationStatusDto, UserSettingsDto } from '@/types/domain'
 
 const mocks = vi.hoisted(() => ({
@@ -12,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   getToday: vi.fn(),
   listKeys: vi.fn(),
   getSettings: vi.fn(),
+  patchMe: vi.fn(),
+  browserTimezone: vi.fn(),
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
 vi.mock('@/api/generation.api', () => ({
@@ -22,6 +25,8 @@ vi.mock('@/api/generation.api', () => ({
 vi.mock('@/api/cards.api', () => ({ getDue: mocks.getDue, getToday: mocks.getToday }))
 vi.mock('@/api/llmKeys.api', () => ({ listKeys: mocks.listKeys }))
 vi.mock('@/api/settings.api', () => ({ getSettings: mocks.getSettings }))
+vi.mock('@/api/users.api', () => ({ patchMe: mocks.patchMe }))
+vi.mock('@/utils/browserTimezone', () => ({ browserTimezone: mocks.browserTimezone }))
 
 import DashboardPage from '../DashboardPage.vue'
 
@@ -187,6 +192,75 @@ describe('DashboardPage', () => {
 
       expect(wrapper.text()).not.toContain('no longer available')
       expect(findButton(wrapper, 'Generate 5 more')!.attributes('disabled')).toBeUndefined()
+    })
+  })
+
+  describe('timezone hint', () => {
+    const signIn = (timezone: string) =>
+      useAuthStore().setUser({
+        id: 'u1',
+        email: 'a@example.com',
+        displayName: 'Andy',
+        avatarUrl: null,
+        timezone,
+      })
+
+    beforeEach(() => {
+      localStorage.clear()
+      mocks.browserTimezone.mockReturnValue('Asia/Taipei')
+    })
+
+    it('offers the browser zone to an account still on UTC', async () => {
+      signIn('UTC')
+      const wrapper = await mountDashboard({ due: [], today: [card('a')] })
+
+      expect(wrapper.text()).toContain('Your timezone is still UTC')
+      expect(wrapper.text()).toContain('Taipei')
+    })
+
+    it('is not shown to an account that already has a zone', async () => {
+      signIn('Europe/Berlin')
+      const wrapper = await mountDashboard({ due: [], today: [card('a')] })
+
+      expect(wrapper.text()).not.toContain('Your timezone is still UTC')
+    })
+
+    it('saves the zone and then reloads the deck for the new day', async () => {
+      signIn('UTC')
+      mocks.patchMe.mockResolvedValue({ ...useAuthStore().user, timezone: 'Asia/Taipei' })
+      const wrapper = await mountDashboard({ due: [], today: [card('a')] })
+      expect(mocks.getStatus).toHaveBeenCalledTimes(1)
+
+      await findButton(wrapper, 'Use this timezone')!.trigger('click')
+      await flushPromises()
+
+      expect(mocks.patchMe).toHaveBeenCalledWith({ timezone: 'Asia/Taipei' })
+      expect(mocks.getStatus).toHaveBeenCalledTimes(2)
+      expect(wrapper.text()).not.toContain('Your timezone is still UTC')
+    })
+
+    it('keeps the hint and does not reload when saving fails', async () => {
+      signIn('UTC')
+      mocks.patchMe.mockRejectedValue(new Error('network'))
+      const wrapper = await mountDashboard({ due: [], today: [card('a')] })
+
+      await findButton(wrapper, 'Use this timezone')!.trigger('click')
+      await flushPromises()
+
+      expect(mocks.getStatus).toHaveBeenCalledTimes(1)
+      expect(wrapper.text()).toContain('Your timezone is still UTC')
+    })
+
+    it('goes away for good on "Keep UTC"', async () => {
+      signIn('UTC')
+      const wrapper = await mountDashboard({ due: [], today: [card('a')] })
+
+      await findButton(wrapper, 'Keep UTC')!.trigger('click')
+
+      expect(mocks.patchMe).not.toHaveBeenCalled()
+      expect(wrapper.text()).not.toContain('Your timezone is still UTC')
+      const again = await mountDashboard({ due: [], today: [card('a')] })
+      expect(again.text()).not.toContain('Your timezone is still UTC')
     })
   })
 })

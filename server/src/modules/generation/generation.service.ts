@@ -7,10 +7,12 @@ import type {
 } from '@/generated/prisma/client.js'
 import { MAX_AVOID_LEMMAS, MAX_KNOWN_AVOID_LEMMAS } from '@/config/limits.config.js'
 import { pruneExamples } from '@/shared/audio/pruneExamples.js'
+import { acquireLock } from '@/shared/lock/redisLock.js'
 import { extractJson } from '@/shared/llm/json.js'
 import { getAdapterForUser, type LlmAdapter } from '@/shared/llm/llmClient.js'
 import {
   buildDailyWordsPrompt,
+  dailyWordsBudget,
   buildWordResponseSchema,
   type WordItem,
 } from '@/shared/llm/prompts/dailyWords.js'
@@ -159,8 +161,8 @@ export async function generateForUser(
 
   // Idempotency: DB unique constraint + short Redis lock
   const lockKey = `lock:daily:${userId}:${dateOnly}:${settings.targetLanguageCode}`
-  const acquired = await redis.set(lockKey, '1', 'EX', LOCK_TTL_SECONDS, 'NX')
-  if (!acquired) {
+  const lock = await acquireLock(redis, lockKey, LOCK_TTL_SECONDS)
+  if (!lock) {
     // Another worker has it — wait for them and return their result
     const existing = await prisma.dailyGenerationLog.findUnique({
       where: {
@@ -312,7 +314,7 @@ export async function generateForUser(
       short: selected.length < settings.dailyNewCount,
     }
   } finally {
-    await redis.del(lockKey)
+    await lock.release()
   }
 }
 
@@ -358,8 +360,8 @@ export async function generateAdditionalForUser(
   // Separate lock key from the main daily lock so this doesn't collide with
   // a concurrent force-regenerate.
   const lockKey = `lock:additional:${userId}:${dateOnly}:${settings.targetLanguageCode}`
-  const acquired = await redis.set(lockKey, '1', 'EX', LOCK_TTL_SECONDS, 'NX')
-  if (!acquired) throw new Error('Another "more words" job is already running')
+  const lock = await acquireLock(redis, lockKey, LOCK_TTL_SECONDS)
+  if (!lock) throw new Error('Another "more words" job is already running')
 
   try {
     const nativeCode = settings.nativeLanguageCode
@@ -447,7 +449,7 @@ export async function generateAdditionalForUser(
       short: selected.length < count,
     }
   } finally {
-    await redis.del(lockKey)
+    await lock.release()
   }
 }
 
@@ -553,7 +555,7 @@ async function requestWords(
   })
   const startedAt = Date.now()
   try {
-    const res = await adapter.complete(prompt)
+    const res = await adapter.complete({ ...prompt, ...dailyWordsBudget(p.count) })
     const parsed = buildWordResponseSchema(settings.targetLanguageCode).safeParse(
       extractJson(res.content),
     )
