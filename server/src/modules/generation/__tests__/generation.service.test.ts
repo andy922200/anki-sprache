@@ -27,8 +27,17 @@ vi.mock('@/shared/llm/llmClient.js', () => ({
 }))
 vi.mock('@/shared/audio/pruneExamples.js', () => ({ pruneExamples: vi.fn() }))
 
-const { fanOutDailyGeneration, generateForUser, generateAdditionalForUser, NoNewWordsError } =
-  await import('../generation.service.js')
+const {
+  fanOutDailyGeneration,
+  generateForUser,
+  generateAdditionalForUser,
+  isAutomaticRetryPending,
+  NoNewWordsError,
+} = await import('../generation.service.js')
+const { MAX_KNOWN_AVOID_LEMMAS } = await import('@/config/limits.config.js')
+
+// The lemma of each card the user already has, by id.
+const LEMMA_OF: Record<string, string> = { learned: 'livro', 'removed-bom': 'bom' }
 
 // Today's deck as it stands before a forced regenerate.
 const OLD_LOG = { id: 'log-old', cardIds: ['removed-bom'], provider: 'GOOGLE' }
@@ -70,13 +79,18 @@ function setup(
     },
     userCardState: { findMany: vi.fn(async () => [{ cardId: 'learned' }]) },
     vocabularyCard: {
-      // Three shapes of call: lemmas of dropped cards, ids of every pool match, rows by id.
+      // Three shapes of call: lemmas of cards the user has, ids of every pool match, rows by id.
       findMany: vi.fn(
         async (args: {
           where: { id?: { in: string[] } }
           select?: { lemma?: true; id?: true }
+          take?: number
         }) => {
-          if (args.select?.lemma) return args.where.id!.in.map(() => ({ lemma: 'bom' }))
+          if (args.select?.lemma) {
+            return args.where
+              .id!.in.slice(0, args.take)
+              .map((id) => ({ lemma: LEMMA_OF[id] ?? id }))
+          }
           if (args.select?.id) return pool.map((id) => ({ id }))
           return args.where.id!.in.map((id) => ({ id }))
         },
@@ -134,7 +148,7 @@ describe('generateForUser', () => {
     const result = await daily()
 
     expect(prompts).toHaveLength(1)
-    expect(prompts[0]!.user).toContain('Avoid these lemmas: (none)')
+    expect(prompts[0]!.user).toContain('Avoid these lemmas: livro')
     expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
   })
 
@@ -144,10 +158,33 @@ describe('generateForUser', () => {
     const result = await daily()
 
     expect(prompts).toHaveLength(2)
-    expect(prompts[0]!.user).toContain('Avoid these lemmas: (none)')
+    expect(prompts[0]!.user).toContain('Avoid these lemmas: livro')
     expect(prompts[1]!.user).toContain('Produce exactly 1 ')
     expect(prompts[1]!.user).toContain('Avoid these lemmas: livro')
     expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
+  })
+
+  it('names the words the user already has, in the target language only, up to the cap', async () => {
+    script = [['casa', 'sol']]
+    const { daily, prisma } = setup()
+    await daily()
+
+    expect(prisma.vocabularyCard.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: { in: ['learned'] }, languageCode: 'pt' },
+        select: { lemma: true },
+        orderBy: { createdAt: 'desc' },
+        take: MAX_KNOWN_AVOID_LEMMAS,
+      }),
+    )
+  })
+
+  it('lists each avoided lemma once, whether it was turned down or already owned', async () => {
+    script = [['casa', 'sol']]
+    const { daily } = setup([], ['livro', 'comer'])
+    await daily()
+
+    expect(prompts[0]!.user).toContain('Avoid these lemmas: livro, comer\n')
   })
 
   it('tells the LLM up front to skip lemmas recently turned down for this user', async () => {
@@ -166,7 +203,7 @@ describe('generateForUser', () => {
     const { daily, prisma } = setup([], [], OLD_LOG)
     const result = await daily({ replace: true })
 
-    expect(prompts[0]!.user).toContain('Avoid these lemmas: bom')
+    expect(prompts[0]!.user).toContain('Avoid these lemmas: livro, bom')
     expect(prisma.vocabularyCard.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: { notIn: ['learned', 'removed-bom'] } }),
@@ -386,6 +423,31 @@ describe('generateAdditionalForUser', () => {
   })
 })
 
+describe('isAutomaticRetryPending', () => {
+  const job = (data: { automatic?: boolean }, attemptsMade: number, attempts?: number) => ({
+    data,
+    attemptsMade,
+    opts: { attempts },
+  })
+
+  it('is true for an automatic job with attempts left', () => {
+    expect(isAutomaticRetryPending(job({ automatic: true }, 0, 3))).toBe(true)
+    expect(isAutomaticRetryPending(job({ automatic: true }, 1, 3))).toBe(true)
+  })
+
+  it('is false on the last attempt, so the failure gets reported', () => {
+    expect(isAutomaticRetryPending(job({ automatic: true }, 2, 3))).toBe(false)
+  })
+
+  it('is false for a job a person started, who decides about retrying', () => {
+    expect(isAutomaticRetryPending(job({}, 0, 3))).toBe(false)
+  })
+
+  it('is false when the job has no retries configured', () => {
+    expect(isAutomaticRetryPending(job({ automatic: true }, 0, undefined))).toBe(false)
+  })
+})
+
 describe('fanOutDailyGeneration', () => {
   // 04:00 on 2026-11-18 in Taipei, still 2026-11-17 in UTC.
   const FOUR_AM_TAIPEI = new Date('2026-11-17T20:00:00Z')
@@ -406,11 +468,17 @@ describe('fanOutDailyGeneration', () => {
         findUnique: vi.fn(async () => (opts.hasDeck ? { id: 'log1' } : null)),
       },
     }
-    const jobs: { userId: string; generationDate: string }[] = []
+    const jobs: { userId: string; generationDate: string; automatic: true }[] = []
     const queue = {
-      add: vi.fn(async (_name: string, data: { userId: string; generationDate: string }) => {
-        jobs.push(data)
-      }),
+      add: vi.fn(
+        async (
+          _name: string,
+          data: { userId: string; generationDate: string; automatic: true },
+          _opts: object,
+        ) => {
+          jobs.push(data)
+        },
+      ),
     }
     const run = () =>
       fanOutDailyGeneration(prisma as unknown as PrismaClient, queue, FOUR_AM_TAIPEI)
@@ -430,7 +498,23 @@ describe('fanOutDailyGeneration', () => {
         },
       },
     })
-    expect(jobs).toEqual([{ userId: 'u1', generationDate: TAIPEI_DAY.toISOString() }])
+    expect(jobs).toEqual([
+      { userId: 'u1', generationDate: TAIPEI_DAY.toISOString(), automatic: true },
+    ])
+  })
+
+  it('queues each daily job as automatic, with a few retries spread over time', async () => {
+    const { queue, run } = fanOutSetup()
+    await run()
+
+    expect(queue.add).toHaveBeenCalledWith(
+      'generateForUser',
+      expect.objectContaining({ automatic: true }),
+      expect.objectContaining({
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5 * 60000 },
+      }),
+    )
   })
 
   it('only considers users whose target language is enabled', async () => {

@@ -5,7 +5,7 @@ import type {
   PrismaClient,
   VocabularyCard,
 } from '@/generated/prisma/client.js'
-import { MAX_AVOID_LEMMAS } from '@/config/limits.config.js'
+import { MAX_AVOID_LEMMAS, MAX_KNOWN_AVOID_LEMMAS } from '@/config/limits.config.js'
 import { pruneExamples } from '@/shared/audio/pruneExamples.js'
 import { extractJson } from '@/shared/llm/json.js'
 import { getAdapterForUser, type LlmAdapter } from '@/shared/llm/llmClient.js'
@@ -80,12 +80,28 @@ const FANOUT_LOCAL_HOUR = 4
 /** Jobs are spread over this window so they don't all hit the LLMs at once. */
 const FANOUT_JITTER_MS = 10 * 60000
 
+/** Daily jobs run while nobody watches, so a failed one is retried a few times, spread out. */
+const AUTOMATIC_JOB_ATTEMPTS = 3
+const AUTOMATIC_JOB_BACKOFF_MS = 5 * 60000
+
 export interface DailyJobQueue {
   add(
     name: string,
-    data: { userId: string; generationDate: string },
-    opts: { delay: number },
+    data: { userId: string; generationDate: string; automatic: true },
+    opts: { delay: number; attempts: number; backoff: { type: 'exponential'; delay: number } },
   ): Promise<unknown>
+}
+
+/**
+ * Whether a failed job of the daily fan-out will be run again. A job a person started is never
+ * retried this way: the page asks them. Final failures must be reported, so they don't count.
+ */
+export function isAutomaticRetryPending(job: {
+  data: { automatic?: boolean }
+  attemptsMade: number
+  opts: { attempts?: number }
+}): boolean {
+  return job.data.automatic === true && job.attemptsMade + 1 < (job.opts.attempts ?? 1)
 }
 
 /** Queues today's deck for every user whose local time is in the fan-out hour. */
@@ -114,8 +130,12 @@ export async function fanOutDailyGeneration(
     if (existing) continue
     await queue.add(
       'generateForUser',
-      { userId: user.id, generationDate: generationDate.toISOString() },
-      { delay: Math.floor(Math.random() * FANOUT_JITTER_MS) },
+      { userId: user.id, generationDate: generationDate.toISOString(), automatic: true },
+      {
+        delay: Math.floor(Math.random() * FANOUT_JITTER_MS),
+        attempts: AUTOMATIC_JOB_ATTEMPTS,
+        backoff: { type: 'exponential', delay: AUTOMATIC_JOB_BACKOFF_MS },
+      },
     )
     enqueued++
   }
@@ -236,7 +256,6 @@ export async function generateForUser(
         selected,
         target: settings.dailyNewCount,
         skipCardIds: new Set([...existingStateIds, ...excludeCardIds]),
-        avoidCardIds: excludeCardIds,
         avoidLemmas: await recentRejectedLemmas(redis, userId),
       })
       await rememberRejectedLemmas(redis, userId, rejected)
@@ -389,7 +408,6 @@ export async function generateAdditionalForUser(
         selected,
         target: count,
         skipCardIds: existingStateIds,
-        avoidCardIds: [],
         avoidLemmas: await recentRejectedLemmas(redis, userId),
       })
       await rememberRejectedLemmas(redis, userId, rejected)
@@ -445,8 +463,7 @@ interface FillFromLlmInput {
   target: number
   /** Cards that must not be handed to this user (already theirs, or just dropped). */
   skipCardIds: Set<string>
-  /** Dropped cards whose lemmas the first request should steer away from. */
-  avoidCardIds: string[]
+  /** Lemmas turned down recently; the lemmas of `skipCardIds` are added to them. */
   avoidLemmas: string[]
 }
 
@@ -464,13 +481,17 @@ async function fillFromLlm(prisma: PrismaClient, input: FillFromLlmInput): Promi
     settings.preferredLlmModel,
   )
 
+  // The LLM keeps coming back to the basics, so it is told which words the user has (or just
+  // dropped), not only the few it was last refused.
   let avoidLemmas = [...input.avoidLemmas]
-  if (input.avoidCardIds.length) {
-    const avoided = await prisma.vocabularyCard.findMany({
-      where: { id: { in: input.avoidCardIds } },
+  if (skipCardIds.size) {
+    const owned = await prisma.vocabularyCard.findMany({
+      where: { id: { in: [...skipCardIds] }, languageCode: settings.targetLanguageCode },
       select: { lemma: true },
+      orderBy: { createdAt: 'desc' },
+      take: MAX_KNOWN_AVOID_LEMMAS,
     })
-    avoidLemmas = [...new Set([...avoidLemmas, ...avoided.map((c) => c.lemma)])]
+    avoidLemmas = [...new Set([...avoidLemmas, ...owned.map((c) => c.lemma)])]
   }
 
   const allRejected = new Set<string>()
