@@ -94,8 +94,15 @@ jobs:
             ProxyCommand cloudflared access ssh --hostname %h --id ${{ secrets.CF_ACCESS_CLIENT_ID }} --secret ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           CFG
       - uses: actions/checkout@v4
-      - name: Sync compose.yml
-        run: scp deploy/compose.yml anki-deploy:~/deploy/compose.yml
+      - name: Sync compose.yml and backup.sh
+        run: |
+          scp deploy/compose.yml anki-deploy:~/deploy/compose.yml
+          # 先傳成暫存檔再改名：cron 可能正在跑舊的 backup.sh，就地覆寫會讓執行中的 bash 讀到被換掉的內容
+          scp deploy/backup.sh anki-deploy:~/deploy/backup.sh.new
+          ssh anki-deploy 'chmod 755 ~/deploy/backup.sh.new && mv -f ~/deploy/backup.sh.new ~/deploy/backup.sh'
+      # 備份失敗就停在這裡：換版本（含 migration）之前沒有回滾點，不能繼續
+      - name: Backup database
+        run: ssh anki-deploy 'cd ~/deploy && ./backup.sh'
       - name: Pull and restart
         run: ssh anki-deploy 'cd ~/deploy && docker compose pull server worker && docker compose up -d && docker image prune -f'
       - name: Health check
