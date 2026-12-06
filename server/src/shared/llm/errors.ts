@@ -16,8 +16,9 @@ export class LlmRequestError extends Error {
   constructor(
     readonly statusCode: number,
     message: LlmErrorCode | `LLM_API_KEY_MISSING:${string}`,
+    options?: { cause?: unknown },
   ) {
-    super(message)
+    super(message, options)
     this.name = 'LlmRequestError'
   }
 }
@@ -25,8 +26,10 @@ export class LlmRequestError extends Error {
 export function toLlmRequestError(err: unknown): LlmRequestError {
   if (err instanceof LlmRequestError) return err
   const status = (err as { status?: number } | null)?.status
-  if (status === 429) return new LlmRequestError(424, 'LLM_RATE_LIMITED')
-  if (status === 401 || status === 403) return new LlmRequestError(424, 'LLM_API_KEY_INVALID')
-  if (status === 402) return new LlmRequestError(424, 'LLM_QUOTA_EXCEEDED')
-  return new LlmRequestError(424, 'LLM_UPSTREAM_ERROR')
+  const options = { cause: err }
+  if (status === 429) return new LlmRequestError(424, 'LLM_RATE_LIMITED', options)
+  if (status === 401 || status === 403)
+    return new LlmRequestError(424, 'LLM_API_KEY_INVALID', options)
+  if (status === 402) return new LlmRequestError(424, 'LLM_QUOTA_EXCEEDED', options)
+  return new LlmRequestError(424, 'LLM_UPSTREAM_ERROR', options)
 }

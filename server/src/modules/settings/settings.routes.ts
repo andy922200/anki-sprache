@@ -50,6 +50,12 @@ export const settingsRoutes: FastifyPluginAsyncZod = async (app) => {
         })
         if (!lang || !lang.enabled) throw app.httpErrors.badRequest('Language not available')
       }
+      if (req.body.nativeLanguageCode) {
+        const lang = await app.prisma.language.findUnique({
+          where: { code: req.body.nativeLanguageCode },
+        })
+        if (!lang) throw app.httpErrors.badRequest('Language not available')
+      }
       const prev = await app.prisma.userSettings.findUniqueOrThrow({ where: { userId } })
       // Normalize empty strings to null so adapter defaults apply.
       const data = { ...req.body }

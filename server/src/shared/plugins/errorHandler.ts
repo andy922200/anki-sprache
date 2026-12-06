@@ -4,6 +4,7 @@ import {
   isResponseSerializationError,
 } from 'fastify-type-provider-zod'
 import { isDev } from '@/config/env.config.js'
+import { LlmRequestError } from '@/shared/llm/errors.js'
 
 export default fp(async (app) => {
   app.setErrorHandler((error, req, reply) => {
@@ -27,8 +28,43 @@ export default fp(async (app) => {
       })
     }
 
-    const anyErr = error as { statusCode?: number; name?: string; message?: string }
+    const anyErr = error as {
+      statusCode?: number
+      code?: string
+      name?: string
+      message?: string
+    }
+
+    // findUniqueOrThrow / update on a missing row
+    if (anyErr.code === 'P2025') {
+      return reply.status(404).send({ error: 'NotFound', message: 'Resource not found' })
+    }
+
     if (typeof anyErr.statusCode === 'number') {
+      if (anyErr.statusCode >= 500) {
+        req.log.error({ err: error }, 'Request failed')
+        return reply.status(anyErr.statusCode).send({
+          error: anyErr.name || 'Error',
+          message: isDev ? (anyErr.message ?? 'Error') : 'Something went wrong',
+        })
+      }
+      if (error instanceof LlmRequestError) {
+        // Only name / status / message: a provider SDK error can carry request details.
+        const cause = error.cause as
+          | { name?: string; status?: number; message?: string }
+          | undefined
+        req.log.warn(
+          {
+            code: error.message,
+            cause: cause && {
+              name: cause.name,
+              status: cause.status,
+              message: cause.message?.slice(0, 300),
+            },
+          },
+          'LLM request failed',
+        )
+      }
       return reply.status(anyErr.statusCode).send({
         error: anyErr.name || 'Error',
         message: anyErr.message ?? 'Error',
