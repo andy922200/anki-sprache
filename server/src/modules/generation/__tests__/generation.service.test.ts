@@ -227,6 +227,26 @@ describe('generateForUser', () => {
     await expect(daily()).rejects.toThrow('upstream down')
     expect(logged).toHaveLength(0)
   })
+
+  it('counts cards from the pool as reused and cards from the LLM as new', async () => {
+    script = [['casa']]
+    const { daily } = setup(['pooled'])
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['pooled', 'new-casa'])
+    expect(result.reusedExisting).toBe(1)
+    expect(result.createdNew).toBe(1)
+  })
+
+  it('counts only what the LLM really added when the deck comes up short', async () => {
+    script = [['livro', 'casa'], ['livro']]
+    const { daily } = setup()
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-casa'])
+    expect(result.reusedExisting).toBe(0)
+    expect(result.createdNew).toBe(1)
+  })
 })
 
 describe('candidate pool', () => {
@@ -276,6 +296,21 @@ describe('generateAdditionalForUser', () => {
 
     expect(prompts).toHaveLength(1)
     expect(result.cardIds).toEqual(['new-casa'])
+  })
+
+  it('counts only what the LLM really added when the extra cards come up short', async () => {
+    script = [['livro', 'casa'], ['livro']]
+    const { additional, prisma } = setup()
+    prisma.dailyGenerationLog.findUnique.mockResolvedValue({
+      id: 'log1',
+      cardIds: ['today'],
+      provider: 'GOOGLE',
+    } as never)
+    const result = await additional(2)
+
+    expect(result.cardIds).toEqual(['new-casa'])
+    expect(result.reusedExisting).toBe(0)
+    expect(result.createdNew).toBe(1)
   })
 })
 

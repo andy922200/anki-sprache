@@ -214,6 +214,7 @@ export async function generateForUser(
     )
 
     const needed = settings.dailyNewCount - selected.length
+    const pickedFromPool = selected.length
     let usedProvider: LlmProvider | null = null
     let rejectedLemmas: string[] = []
 
@@ -274,8 +275,8 @@ export async function generateForUser(
 
     return {
       cardIds: finalCardIds,
-      createdNew: needed,
-      reusedExisting: selected.length - needed,
+      createdNew: selected.length - pickedFromPool,
+      reusedExisting: pickedFromPool,
       provider: usedProvider,
       rejectedLemmas,
       short: selected.length < settings.dailyNewCount,
@@ -360,6 +361,7 @@ export async function generateAdditionalForUser(
     )
 
     const needed = count - selected.length
+    const pickedFromPool = selected.length
     let usedProvider: LlmProvider | null = existingLog.provider
     let rejectedLemmas: string[] = []
 
@@ -409,8 +411,8 @@ export async function generateAdditionalForUser(
 
     return {
       cardIds: addedCardIds,
-      createdNew: needed,
-      reusedExisting: addedCardIds.length - needed,
+      createdNew: selected.length - pickedFromPool,
+      reusedExisting: pickedFromPool,
       provider: usedProvider,
       rejectedLemmas,
       short: selected.length < count,

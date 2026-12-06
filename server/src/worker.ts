@@ -128,6 +128,13 @@ async function main() {
     log.error({ jobId: job?.id, err }, 'daily-fanout job failed')
   })
 
+  // Connection errors (e.g. Redis down) reach nobody unless someone listens.
+  redis.on('error', (err) => log.error({ err }, 'redis error'))
+  userGenerationWorker.on('error', (err) => log.error({ err }, 'user-generation worker error'))
+  fanoutWorker.on('error', (err) => log.error({ err }, 'daily-fanout worker error'))
+  userGenerationQueue.on('error', (err) => log.error({ err }, 'user-generation queue error'))
+  fanoutQueue.on('error', (err) => log.error({ err }, 'daily-fanout queue error'))
+
   log.info('Workers started')
 
   for (const sig of ['SIGINT', 'SIGTERM'] as const) {
