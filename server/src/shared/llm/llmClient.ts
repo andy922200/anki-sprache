@@ -11,6 +11,8 @@ export interface LlmCompletionInput {
   attempts?: number
   /** How long one try may take; interactive callers pass less than the page is willing to wait. */
   timeoutMs?: number
+  /** Cap on the reply, for callers that expect a long one. Only Anthropic needs it set: its API requires a cap, the other providers default to their model's own. */
+  maxTokens?: number
 }
 
 export interface LlmCompletionOutput {

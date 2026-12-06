@@ -12,6 +12,7 @@ import { extractJson } from '@/shared/llm/json.js'
 import { getAdapterForUser, type LlmAdapter } from '@/shared/llm/llmClient.js'
 import {
   buildDailyWordsPrompt,
+  dailyWordsBudget,
   buildWordResponseSchema,
   type WordItem,
 } from '@/shared/llm/prompts/dailyWords.js'
@@ -554,7 +555,7 @@ async function requestWords(
   })
   const startedAt = Date.now()
   try {
-    const res = await adapter.complete(prompt)
+    const res = await adapter.complete({ ...prompt, ...dailyWordsBudget(p.count) })
     const parsed = buildWordResponseSchema(settings.targetLanguageCode).safeParse(
       extractJson(res.content),
     )

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { buildDailyWordsPrompt, buildWordItemSchema, normalizeIpa } from '../dailyWords.js'
+import { LLM_REQUEST_TIMEOUT_MS } from '../../limits.js'
+import {
+  buildDailyWordsPrompt,
+  buildWordItemSchema,
+  dailyWordsBudget,
+  normalizeIpa,
+} from '../dailyWords.js'
 
 const baseSentences = [{ text: 'Foo bar baz.', translation: 'foo bar baz.' }]
 
@@ -240,5 +246,28 @@ describe('buildDailyWordsPrompt', () => {
 
   it('keeps the generic rule for a language without a convention', () => {
     expect(prompt('ja')).toContain('do not prefix with articles or particles')
+  })
+})
+
+describe('dailyWordsBudget', () => {
+  it('never goes below the default reply size, even for one word', () => {
+    expect(dailyWordsBudget(1).maxTokens).toBe(2048)
+  })
+
+  it('gives each extra word its own room, in tokens and in time', () => {
+    const five = dailyWordsBudget(5)
+    const thirty = dailyWordsBudget(30)
+
+    expect(thirty.maxTokens).toBeGreaterThan(five.maxTokens)
+    expect(thirty.timeoutMs - five.timeoutMs).toBe(25 * 2000)
+  })
+
+  it('stays within what one non-streaming request may ask for', () => {
+    // The Anthropic SDK refuses a non-streaming request above about 21,000 output tokens.
+    expect(dailyWordsBudget(30).maxTokens).toBeLessThan(21_000)
+  })
+
+  it('never allows less time per try than the default', () => {
+    expect(dailyWordsBudget(1).timeoutMs).toBeGreaterThanOrEqual(LLM_REQUEST_TIMEOUT_MS)
   })
 })

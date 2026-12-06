@@ -65,6 +65,44 @@ describe('Anthropic adapter', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  describe('output budget', () => {
+    const reply = (stopReason: string, text: string) =>
+      respond(200, {
+        id: 'msg_1',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-test',
+        content: [{ type: 'text', text }],
+        stop_reason: stopReason,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      })
+
+    it('refuses a reply that was cut off, instead of handing on half a JSON object', async () => {
+      fetchMock.mockResolvedValueOnce(reply('max_tokens', '{"words":[{"lemma":"Stad'))
+
+      await expect(adapter().complete({ system: 's', user: 'u' })).rejects.toMatchObject({
+        name: 'LlmOutputTruncatedError',
+      })
+    })
+
+    it('accepts a reply that ended on its own', async () => {
+      fetchMock.mockResolvedValueOnce(reply('end_turn', '{"words":[]}'))
+
+      const result = await adapter().complete({ system: 's', user: 'u' })
+
+      expect(result.content).toBe('{"words":[]}')
+    })
+
+    it('uses the output budget the caller asks for', async () => {
+      fetchMock.mockResolvedValueOnce(reply('end_turn', '{}'))
+
+      await adapter().complete({ system: 's', user: 'u', maxTokens: 6000 })
+
+      const [, init] = fetchMock.mock.calls[0] ?? []
+      expect(JSON.parse(String(init?.body)).max_tokens).toBe(6000)
+    })
+  })
+
   describe('time and retry limits', () => {
     const unavailable = () =>
       respond(503, { type: 'error', error: { type: 'overloaded_error', message: 'busy' } })
