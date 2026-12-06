@@ -10,6 +10,7 @@ const card = (id: string, translation = `meaning-${id}`): CardDto => ({
   surfaceForm: null,
   partOfSpeech: null,
   gender: null,
+  article: null,
   ipa: null,
   translation,
   cefrLevel: 'A1',
@@ -84,5 +85,19 @@ describe('MultipleChoice options', () => {
 
     expect(labels(wrapper).sort()).toEqual(['meaning-e', 'meaning-f', 'meaning-g', 'meaning-h'])
     expect(wrapper.findAll('li button:disabled')).toHaveLength(0)
+  })
+})
+
+describe('MultipleChoice article', () => {
+  it('shows the article the server sent with the card', () => {
+    const wrapper = mountChoice({ ...card('a'), languageCode: 'fr', article: 'la' }, [])
+
+    expect(wrapper.find('p.uppercase').text()).toBe('la')
+  })
+
+  it('shows nothing when the card has no article', () => {
+    const wrapper = mountChoice(card('a'), [])
+
+    expect(wrapper.find('p.uppercase').exists()).toBe(false)
   })
 })

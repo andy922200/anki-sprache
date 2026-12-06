@@ -40,6 +40,7 @@ const card: CardDto = {
   surfaceForm: null,
   partOfSpeech: null,
   gender: null,
+  article: null,
   ipa: null,
   translation: 'house',
   cefrLevel: 'A1',

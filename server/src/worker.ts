@@ -4,8 +4,9 @@ import { Redis } from 'ioredis'
 import pino from 'pino'
 import { PrismaClient } from './generated/prisma/client.js'
 import { env, isDev } from './config/env.config.js'
-import { QUEUE_NAMES } from './shared/plugins/bullmq.plugin.js'
+import { JOB_DEFAULTS, QUEUE_NAMES } from './shared/plugins/bullmq.plugin.js'
 import {
+  isAutomaticRetryPending,
   NO_NEW_WORDS_TTL_SECONDS,
   NoNewWordsError,
   fanOutDailyGeneration,
@@ -19,9 +20,11 @@ import {
 interface GenerationJobData {
   userId: string
   generationDate: string
+  /** Queued by the daily fan-out rather than by a person. */
+  automatic?: boolean
   mode?: 'DAILY' | 'ADDITIONAL'
   count?: number
-  excludeCardIds?: string[]
+  replace?: boolean
 }
 
 const log = pino({
@@ -36,7 +39,10 @@ async function main() {
   const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null })
   const connection = { url: env.REDIS_URL }
 
-  const userGenerationQueue = new Queue(QUEUE_NAMES.userGeneration, { connection })
+  const userGenerationQueue = new Queue(QUEUE_NAMES.userGeneration, {
+    connection,
+    defaultJobOptions: JOB_DEFAULTS.userGeneration,
+  })
 
   // Stored on a short deck too, so the UI can offer a top-up that skips these lemmas.
   async function rememberRejected(userId: string, lemmas: string[] = []) {
@@ -68,7 +74,7 @@ async function main() {
     const input: GenerateForUserInput = {
       userId: job.data.userId,
       generationDate: date,
-      excludeCardIds: job.data.excludeCardIds,
+      replace: job.data.replace,
     }
     log.info({ jobId: job.id, userId: input.userId }, 'generateForUser: start')
     const result = await generateForUser(prisma, redis, input)
@@ -85,6 +91,9 @@ async function main() {
         return await runGenerationJob(job)
       } catch (err) {
         if (!(err instanceof NoNewWordsError)) throw err
+        // A daily job nobody is watching tries again later, now with the refused words
+        // remembered for its prompt; only its last failure is reported like a click's.
+        if (isAutomaticRetryPending(job)) throw err
         log.warn(
           { jobId: job.id, userId: job.data.userId, rejectedLemmas: err.rejectedLemmas },
           'generation: LLM returned only words the user already has',
@@ -114,7 +123,10 @@ async function main() {
   )
 
   // Register repeatable fanout job (runs every hour)
-  const fanoutQueue = new Queue(QUEUE_NAMES.dailyFanout, { connection })
+  const fanoutQueue = new Queue(QUEUE_NAMES.dailyFanout, {
+    connection,
+    defaultJobOptions: JOB_DEFAULTS.dailyFanout,
+  })
   await fanoutQueue.add(
     'fanOutDaily',
     {},
@@ -127,6 +139,13 @@ async function main() {
   fanoutWorker.on('failed', (job, err) => {
     log.error({ jobId: job?.id, err }, 'daily-fanout job failed')
   })
+
+  // Connection errors (e.g. Redis down) reach nobody unless someone listens.
+  redis.on('error', (err) => log.error({ err }, 'redis error'))
+  userGenerationWorker.on('error', (err) => log.error({ err }, 'user-generation worker error'))
+  fanoutWorker.on('error', (err) => log.error({ err }, 'daily-fanout worker error'))
+  userGenerationQueue.on('error', (err) => log.error({ err }, 'user-generation queue error'))
+  fanoutQueue.on('error', (err) => log.error({ err }, 'daily-fanout queue error'))
 
   log.info('Workers started')
 

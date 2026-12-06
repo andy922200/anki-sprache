@@ -6,9 +6,14 @@
 
 改動時守住以下順序與不變量：
 
+- 每日排程只處理目標語言已啟用（`Language.enabled`）的使用者；停用語言的處理見 [backend.md](./backend.md)「啟用與新增語言」。
 - 日期：`DailyGenerationLog.generationDate` 是**使用者時區**的日曆日期（以 UTC 零時儲存）。讀寫該欄位、傳 job 的 `generationDate`、組 `gen:top-ups` key 一律用 `shared/time/localDay.ts` 的 `generationDateFor` / `localDateFor`，勿用 `toISOString().slice(0, 10)` 取「今天」。
 - 順序：今天已有 `DailyGenerationLog` 就直接回傳 → 先 `pickRandomCards` 從全站詞庫挑（排除使用者已有的卡，且須已有其母語翻譯與例句；上限為 `dailyNewCount`，追加則為 `count`）→ 不足才呼叫 LLM（`fillFromLlm`，最多兩輪）。
 - LLM 提的字只在「使用者自己已有」時才被拒；全站已有但使用者沒有的字會沿用並補翻譯 / 例句（`backfillCard`）。prompt 不帶詞庫，靠事後比對。
 - 一張都湊不到須丟 `NoNewWordsError` 且**不寫空的今日記錄**（否則今天會被誤判為已完成）；worker 以 `UnrecoverableError` 不自動重試。
+- 避開清單：請 LLM 產字時，prompt 的 `Avoid these lemmas` 除了最近被拒的字（Redis，最多 `MAX_AVOID_LEMMAS`），還帶使用者在目標語言已有的字（最新的優先，最多 `MAX_KNOWN_AVOID_LEMMAS`），否則 LLM 會一直推薦基本字。
+- 每日自動排程（fan-out）排的工作帶 `automatic: true`，並有 3 次重試、指數退避（5 分鐘起）。自動工作遇到「LLM 只回已有的字」時，前幾次直接重試（被拒的字已記進 Redis，下次 prompt 不同）；只有最後一次失敗才記連續湊不滿與 `gen:no-new-words`。使用者按鈕觸發的工作不這樣重試（`isAutomaticRetryPending()`），由頁面詢問。
+- 佇列選項（重試、清理完成的工作）集中在 `bullmq.plugin.ts` 的 `JOB_DEFAULTS`，API 與 worker 建立同名佇列時都要用，否則 worker 排的工作沒有重試、完成的也不清（Redis 為 noeviction）。
+- 強制重新產生（`POST /generate/today?force=true`）：路由**不刪任何東西**，只排帶 `replace: true` 的工作；worker 在新卡組寫入成功的同一個 transaction 裡，才刪舊的 NEW 狀態與舊 log（已複習過的卡片保留），舊卡組的卡片不會被重新挑到。所以生成失敗時舊卡組原封不動。代價：重新產生期間 `/generate/status` 仍回舊卡組的 `done: true`，前端要等到出現不在舊卡組裡的卡片才算完成（`useDailyGeneration`）；失敗時 `/generate/status` 在「已有卡組、沒有工作在跑」下也會帶最近一小時的失敗原因（`lastError`），前端才能顯示錯誤而不是一直轉。
 - 湊不滿的補足：前端確認後走 `POST /generate/more` 帶 `fillShortfall: true`，每天最多 `MAX_DAILY_TOP_UPS` 次（`limits.config.ts`），超過回 409 `TOP_UP_LIMIT`；一般的「追加」不計入。
 - Redis key（皆為短期暫存）：`gen:no-new-words:<userId>`（1 小時，供 UI 詢問重試，每次請求前清除）、`gen:rejected-lemmas:<userId>`（24 小時，被拒的字，下次請求自動帶入 prompt 避開，最多 `MAX_AVOID_LEMMAS` 個）、`gen:top-ups:<userId>:<date>`（補足次數，`<date>` 為使用者當地日期）、`gen:short-streak:<userId>`（連續湊不滿次數，達 `SHORT_STREAK_HINT_THRESHOLD` 時 `/generate/status` 回 `suggestHigherLevel`，Dashboard 提示調高 CEFR）。

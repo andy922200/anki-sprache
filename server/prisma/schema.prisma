@@ -319,11 +319,9 @@ enum PartOfSpeech {
 }
 
 enum Gender {
-  DER
-  DIE
-  DAS
   MASCULINE
   FEMININE
+  NEUTER
 }
 
 enum FsrsState {

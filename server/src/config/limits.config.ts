@@ -25,5 +25,11 @@ export const MAX_DAILY_TOP_UPS = 3
 /** Rejected lemmas remembered per user, and how many are handed to the LLM as "avoid". */
 export const MAX_AVOID_LEMMAS = 30
 
+/**
+ * Words the user already has (newest first) that are handed to the LLM as "avoid", so it
+ * stops suggesting the basics again. Capped to keep the prompt small.
+ */
+export const MAX_KNOWN_AVOID_LEMMAS = 200
+
 /** Consecutive short decks after which the UI suggests raising the CEFR level. */
 export const SHORT_STREAK_HINT_THRESHOLD = 3

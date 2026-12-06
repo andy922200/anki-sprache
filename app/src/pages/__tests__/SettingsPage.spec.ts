@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { i18n } from '@/i18n'
 import { useAuthStore, type AppUser } from '@/stores/auth.store'
-import type { UserSettingsDto } from '@/types/domain'
+import type { LanguageDto, UserSettingsDto } from '@/types/domain'
 
 const mocks = vi.hoisted(() => ({
   patchMe: vi.fn(),
@@ -41,12 +41,16 @@ const settings: UserSettingsDto = {
   uiLanguage: 'EN',
 }
 
-async function mountPage(opts: { timezone: string; uiLanguage?: 'EN' | 'ZH_TW' }) {
+async function mountPage(opts: {
+  timezone: string
+  uiLanguage?: 'EN' | 'ZH_TW'
+  languages?: LanguageDto[]
+}) {
   const auth = useAuthStore()
   auth.setUser(user(opts.timezone))
   mocks.getSettings.mockResolvedValue({ ...settings, uiLanguage: opts.uiLanguage ?? 'EN' })
   mocks.patchSettings.mockImplementation(async (patch: object) => ({ ...settings, ...patch }))
-  mocks.listLanguages.mockResolvedValue([])
+  mocks.listLanguages.mockResolvedValue(opts.languages ?? [])
   mocks.patchMe.mockImplementation(async (patch: Partial<AppUser>) => ({
     ...user(opts.timezone),
     ...patch,
@@ -183,5 +187,49 @@ describe('SettingsPage timezone', () => {
           .some((o) => o.text().startsWith('Unknown timezone')),
       ).toBe(false)
     })
+  })
+})
+
+describe('SettingsPage language options', () => {
+  const languages: LanguageDto[] = [
+    { code: 'pt', name: 'Portuguese', nativeName: 'Português', enabled: false },
+    { code: 'de', name: 'German', nativeName: 'Deutsch', enabled: true },
+    { code: 'ja', name: 'Japanese', nativeName: '日本語', enabled: false },
+    { code: 'en', name: 'English', nativeName: 'English', enabled: true },
+  ]
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    i18n.global.locale.value = 'en'
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const mountWithLanguages = async () => (await mountPage({ timezone: 'UTC', languages })).wrapper
+
+  it('keeps the current target visible, marked unavailable, once it is disabled', async () => {
+    const wrapper = await mountWithLanguages()
+
+    const options = field(wrapper, 'Target language').findAll('option')
+    const texts = options.map((o) => o.text())
+
+    expect(texts.some((t) => t.startsWith('Portuguese') && t.includes('unavailable'))).toBe(true)
+    expect(
+      (field(wrapper, 'Target language').find('select').element as HTMLSelectElement).value,
+    ).toBe('pt')
+  })
+
+  it('does not offer other disabled languages', async () => {
+    const wrapper = await mountWithLanguages()
+
+    const values = field(wrapper, 'Target language')
+      .findAll('option')
+      .map((o) => (o.element as HTMLOptionElement).value)
+
+    expect(values).toContain('de')
+    expect(values).not.toContain('ja')
   })
 })

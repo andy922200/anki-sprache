@@ -15,20 +15,12 @@ const LANGUAGES = [
 ]
 
 async function main() {
-  const existing = await prisma.language.count()
-  if (existing > 0) {
-    console.log(`Language table already populated (${existing} rows), skipping seed.`)
-    return
-  }
-
+  // Runs on every container start, after migrations. Existing rows stay as they are: a migration
+  // may have created some (`pt`) and `enabled` may have been changed by hand in production.
   for (const lang of LANGUAGES) {
-    await prisma.language.upsert({
-      where: { code: lang.code },
-      update: { name: lang.name, nativeName: lang.nativeName, enabled: lang.enabled },
-      create: lang,
-    })
+    await prisma.language.upsert({ where: { code: lang.code }, update: {}, create: lang })
   }
-  console.log(`Seeded ${LANGUAGES.length} languages`)
+  console.log(`Ensured ${LANGUAGES.length} languages exist`)
 }
 
 main()

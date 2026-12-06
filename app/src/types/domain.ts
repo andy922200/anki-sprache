@@ -16,7 +16,7 @@ export type PartOfSpeech =
   | 'ARTICLE'
   | 'INTERJECTION'
   | 'NUMERAL'
-export type Gender = 'DER' | 'DIE' | 'DAS' | 'MASCULINE' | 'FEMININE'
+export type Gender = 'MASCULINE' | 'FEMININE' | 'NEUTER'
 
 export interface LanguageDto {
   code: string
@@ -59,6 +59,8 @@ export interface CardDto {
   surfaceForm: string | null
   partOfSpeech: PartOfSpeech | null
   gender: Gender | null
+  /** Definite article to show before the lemma, decided by the server per language. */
+  article: string | null
   ipa: string | null
   translation: string
   cefrLevel: CEFR
@@ -98,4 +100,5 @@ export interface GenerationStatusDto {
   lastError: string | null
   topUpsLeft: number
   suggestHigherLevel: boolean
+  targetLanguageEnabled: boolean
 }

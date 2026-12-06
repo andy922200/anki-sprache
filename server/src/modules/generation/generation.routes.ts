@@ -1,5 +1,5 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
-import type { FastifyRequest } from 'fastify'
+import type { FastifyReply, FastifyRequest } from 'fastify'
 import type { Queue } from 'bullmq'
 import { z } from 'zod'
 import { QUEUE_NAMES } from '@/shared/plugins/bullmq.plugin.js'
@@ -8,7 +8,8 @@ import {
   MAX_DAILY_TOP_UPS,
   SHORT_STREAK_HINT_THRESHOLD,
 } from '@/config/limits.config.js'
-import { RATE_LIMITS } from '@/config/rate-limit.config.js'
+import { LLM_QUOTAS } from '@/config/rate-limit.config.js'
+import { spendQuota, type QuotaLimit } from '@/shared/quota/quota.js'
 import { llmProviderSchema } from '@/shared/schemas/enums.js'
 import { generationDateFor, localDateFor } from '@/shared/time/localDay.js'
 import { noNewWordsKey, shortStreakKey } from './generation.service.js'
@@ -64,14 +65,30 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
     })
     req.llmRateKey = `${s?.preferredLlmProvider ?? 'NONE'}:${s?.preferredLlmModel ?? 'default'}`
   }
-  const llmScopedKey = (req: FastifyRequest) => `${req.user!.userId}:${req.llmRateKey}`
+
+  /**
+   * Spends one unit of a per-user, per-model quota, refusing with 429 and `Retry-After` when it
+   * is gone. Called right before queueing, so requests refused earlier don't use it up.
+   */
+  const spendLlmQuota = async (
+    req: FastifyRequest,
+    reply: FastifyReply,
+    name: string,
+    limit: QuotaLimit,
+  ) => {
+    const result = await spendQuota(
+      app.redis,
+      `quota:${name}:${req.user!.userId}:${req.llmRateKey}`,
+      limit,
+    )
+    if (result.allowed) return
+    reply.header('retry-after', String(result.retryAfterSeconds))
+    throw app.httpErrors.tooManyRequests(`Rate limit exceeded, retry in ${result.retryAfterSeconds}s`)
+  }
 
   app.post(
     '/today',
     {
-      config: {
-        rateLimit: { ...RATE_LIMITS.generateToday, keyGenerator: llmScopedKey },
-      },
       preHandler: attachLlmRateKey,
       schema: {
         querystring: z.object({
@@ -98,6 +115,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
 
       const settings = await app.prisma.userSettings.findUniqueOrThrow({
         where: { userId },
+        include: { targetLanguage: { select: { enabled: true } } },
       })
       const existing = await app.prisma.dailyGenerationLog.findUnique({
         where: {
@@ -120,8 +138,10 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
 
       // Preflight: we can only generate if user has a preferred LLM provider
       // AND has uploaded an API key for that provider. Surface the reason
-      // synchronously so the UI can guide the user. Runs before the force
-      // delete below so a failed preflight never discards today's cards.
+      // synchronously so the UI can guide the user.
+      if (!settings.targetLanguage.enabled) {
+        throw app.httpErrors.badRequest('TARGET_LANGUAGE_DISABLED')
+      }
       if (!settings.preferredLlmProvider) {
         throw app.httpErrors.badRequest('LLM_PROVIDER_NOT_SET')
       }
@@ -136,35 +156,18 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
         )
       }
 
-      if (existing && force) {
-        // Regenerate: drop today's log and any NEW (unreviewed) user-card
-        // states for those cards. Reviewed cards (LEARNING/REVIEW/...) stay
-        // so we don't blow away progress.
-        await app.prisma.$transaction([
-          app.prisma.userCardState.deleteMany({
-            where: {
-              userId,
-              cardId: { in: existing.cardIds },
-              state: 'NEW',
-            },
-          }),
-          app.prisma.dailyGenerationLog.delete({
-            where: { id: existing.id },
-          }),
-        ])
-        const cacheKeys = await app.redis.keys(`cards:due:${userId}:*`)
-        if (cacheKeys.length) await app.redis.del(...cacheKeys)
-      }
-
       // No deterministic jobId — BullMQ treats existing jobIds as no-op,
       // which would silently swallow retries after a previous failure.
       // Idempotency is enforced in generation.service.ts via the
       // DailyGenerationLog unique constraint + Redis lock.
+      // A forced regenerate leaves today's deck alone here: the worker swaps it for the new one
+      // only after that one exists, so a failed run never leaves the user without a deck.
+      await spendLlmQuota(req, reply, 'generate-today', LLM_QUOTAS.generateToday)
       await app.redis.del(noNewWordsKey(userId))
       const job = await app.queues.userGeneration.add('generateForUser', {
         userId,
         generationDate: generationDate.toISOString(),
-        excludeCardIds: force && existing ? existing.cardIds : undefined,
+        replace: force,
       })
       reply.code(202)
       return { jobId: job.id!, status: 'queued' as const }
@@ -183,6 +186,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
             lastError: z.string().nullable(),
             topUpsLeft: z.number().int(),
             suggestHigherLevel: z.boolean(),
+            targetLanguageEnabled: z.boolean(),
           }),
         },
       },
@@ -191,11 +195,13 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
       const userId = req.user!.userId
       const settings = await app.prisma.userSettings.findUniqueOrThrow({
         where: { userId },
+        include: { targetLanguage: { select: { enabled: true } } },
       })
       const { day, generationDate } = await todayFor(userId)
       const topUps = await topUpsLeft(userId, day)
       const streak = Number((await app.redis.get(shortStreakKey(userId))) ?? 0)
       const suggestHigherLevel = streak >= SHORT_STREAK_HINT_THRESHOLD
+      const targetLanguageEnabled = settings.targetLanguage.enabled
       const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000)
 
       const log = await app.prisma.dailyGenerationLog.findUnique({
@@ -213,14 +219,27 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
         ? `NO_NEW_WORDS:${(JSON.parse(noNewWords) as string[]).join(',')}`
         : null
 
+      // The most recent failed LLM call, so the UI can show the real error instead of spinning.
+      const recentFailure = async () =>
+        (
+          await app.prisma.llmUsageLog.findFirst({
+            where: { userId, purpose: 'DAILY_GEN', success: false, createdAt: { gte: oneHourAgo } },
+            orderBy: { createdAt: 'desc' },
+          })
+        )?.errorCode ?? null
+
       if (log) {
+        // A regenerate keeps the old deck on record until the new one is ready, so a deck being
+        // here does not mean the latest run worked: once no job is left to retry, say why it failed.
+        const stillRunning = await isUserGenerationJobInFlight(app.queues.userGeneration, userId)
         return {
           done: true,
           cardIds: log.cardIds,
           provider: log.provider,
-          lastError: noNewWordsError,
+          lastError: noNewWordsError ?? (stillRunning ? null : await recentFailure()),
           topUpsLeft: topUps,
           suggestHigherLevel,
+          targetLanguageEnabled,
         }
       }
 
@@ -236,6 +255,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
           lastError: null,
           topUpsLeft: topUps,
           suggestHigherLevel,
+          targetLanguageEnabled,
         }
       }
 
@@ -247,28 +267,21 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
           lastError: noNewWordsError,
           topUpsLeft: topUps,
           suggestHigherLevel,
+          targetLanguageEnabled,
         }
       }
 
       // Not yet done AND no job in flight — surface the most recent failed
       // LLM call so the UI can show the real error instead of silently
       // spinning forever.
-      const recentFail = await app.prisma.llmUsageLog.findFirst({
-        where: {
-          userId,
-          purpose: 'DAILY_GEN',
-          success: false,
-          createdAt: { gte: oneHourAgo },
-        },
-        orderBy: { createdAt: 'desc' },
-      })
       return {
         done: false,
         cardIds: [],
         provider: null,
-        lastError: recentFail?.errorCode ?? null,
+        lastError: await recentFailure(),
         topUpsLeft: topUps,
         suggestHigherLevel,
+        targetLanguageEnabled,
       }
     },
   )
@@ -276,9 +289,6 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/more',
     {
-      config: {
-        rateLimit: { ...RATE_LIMITS.generateMore, keyGenerator: llmScopedKey },
-      },
       preHandler: attachLlmRateKey,
       schema: {
         body: z.object({
@@ -290,7 +300,13 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const userId = req.user!.userId
-      const settings = await app.prisma.userSettings.findUniqueOrThrow({ where: { userId } })
+      const settings = await app.prisma.userSettings.findUniqueOrThrow({
+        where: { userId },
+        include: { targetLanguage: { select: { enabled: true } } },
+      })
+      if (!settings.targetLanguage.enabled) {
+        throw app.httpErrors.badRequest('TARGET_LANGUAGE_DISABLED')
+      }
       if (!settings.preferredLlmProvider) {
         throw app.httpErrors.badRequest('LLM_PROVIDER_NOT_SET')
       }
@@ -316,8 +332,12 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
         throw app.httpErrors.badRequest('NO_DAILY_DECK')
       }
 
+      if (req.body.fillShortfall && (await topUpsLeft(userId, day)) === 0) {
+        throw app.httpErrors.conflict('TOP_UP_LIMIT')
+      }
+      await spendLlmQuota(req, reply, 'generate-more', LLM_QUOTAS.generateMore)
+
       if (req.body.fillShortfall) {
-        if ((await topUpsLeft(userId, day)) === 0) throw app.httpErrors.conflict('TOP_UP_LIMIT')
         const used = await app.redis.incr(topUpsKey(userId, day))
         if (used === 1) await app.redis.expire(topUpsKey(userId, day), 2 * 24 * 60 * 60)
       }

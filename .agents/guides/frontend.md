@@ -12,7 +12,7 @@
 - props / emits 以泛型 `defineProps<T>()` / `defineEmits<T>()` 宣告。
 - 樣式採 Tailwind utility-first；`<style scoped>` 只用於動畫 / transition、3D 翻牌與偽元素。
 - 圖示統一使用 Unicode emoji / 符號（目前無引入 icon library）。
-- 純函式放 `app/src/utils/`，依領域命名（例：`gender.ts`）。
+- 純函式放 `app/src/utils/`，依領域命名（例：`googleIdentity.ts`）。
 
 ## Tailwind 響應式斷點
 
@@ -26,9 +26,9 @@
 - 新增 UI 字串必須同時更新 `app/src/i18n/locales/en.json` 與 `zh-TW.json`，保持鍵結構一致。
 - 元件內以 `const { t } = useI18n()` 後的鍵取值，不硬寫字串（硬性禁令見 [AGENTS.md](../../AGENTS.md)）。
 
-## 德文 / 葡文冠詞
+## 冠詞
 
-`Gender` enum 混用兩種語意：德文存冠詞值 `DER` / `DIE` / `DAS`，羅曼語系（目前只有葡文）存 `MASCULINE` / `FEMININE`。顯示冠詞一律走 `app/src/utils/gender.ts` 的 `genderArticle(languageCode, gender)`（葡文 → `o` / `a`），**不要**直接對 `gender` 做 `toLowerCase()`（葡文會變成字面的 "masculine"）。後端 `audio.service.ts` 有一份同邏輯決定 TTS 唸的冠詞，新增語言的陰陽性時兩份要同步，並在 `shared/llm/prompts/dailyWords.ts` 的 `LEMMA_CONVENTIONS` 加一筆。
+單字前的冠詞由後端決定：卡片 DTO 的 `article`（例：`die`、`a`、`le`、`l'`），前端直接顯示；冠詞與單字併成一行時用 `utils/article.ts` 的 `articlePrefix()`（`l'` 後不加空格），**不要**自行從 `gender` 推算，（`Gender` 是各語言共用的語法性別：`MASCULINE` / `FEMININE` / `NEUTER`，同一個值在不同語言對應不同冠詞）。新增語言的冠詞見 [backend.md](./backend.md)「啟用與新增語言」，前端不用改。
 
 ## 新增功能的既定路徑
 

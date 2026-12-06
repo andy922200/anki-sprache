@@ -54,23 +54,25 @@ const modelPlaceholder = computed(() => {
 
 function languageOptionLabel(l: LanguageDto): string {
   const localized = t(`languages.${l.code}`)
-  return localized === l.nativeName ? localized : `${localized} - ${l.nativeName}`
+  const label = localized === l.nativeName ? localized : `${localized} - ${l.nativeName}`
+  return l.enabled ? label : `${label} ${t('settings.languageUnavailable')}`
 }
 
 // Filter target/native against each other so the two can't be set to the same
 // language. Always keep the current selection visible to handle legacy data
 // where they may have collided before this rule existed.
+// A language that has been disabled stays listed only while it is still the current choice.
 const targetOptions = computed(() =>
   languages.value.filter(
     (x) =>
-      x.enabled &&
+      (x.enabled || x.code === draft.value?.targetLanguageCode) &&
       (x.code !== draft.value?.nativeLanguageCode || x.code === draft.value?.targetLanguageCode),
   ),
 )
 const nativeOptions = computed(() =>
   languages.value.filter(
     (x) =>
-      x.enabled &&
+      (x.enabled || x.code === draft.value?.nativeLanguageCode) &&
       (x.code !== draft.value?.targetLanguageCode || x.code === draft.value?.nativeLanguageCode),
   ),
 )
