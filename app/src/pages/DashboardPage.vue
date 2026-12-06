@@ -12,7 +12,6 @@ import { useSettingsStore } from '@/stores/settings.store'
 import * as generationApi from '@/api/generation.api'
 import * as cardsApi from '@/api/cards.api'
 import * as llmKeysApi from '@/api/llmKeys.api'
-import { genderArticle } from '@/utils/gender'
 import type { GenerationStatusDto, CardDto, LlmProvider, MaskedKeyDto } from '@/types/domain'
 
 const auth = useAuthStore()
@@ -74,6 +73,10 @@ const setupMissing = computed<'provider' | 'key' | null>(() => {
   return hasKey ? null : 'key'
 })
 
+const languageUnavailable = computed<boolean>(() => status.value?.targetLanguageEnabled === false)
+
+const cannotGenerate = computed<boolean>(() => !!setupMissing.value || languageUnavailable.value)
+
 async function refresh(config?: ApiRequestConfig) {
   const [s, due, k] = await Promise.all([
     generationApi.getStatus(config),
@@ -131,6 +134,19 @@ function onPractice() {
       :preferred-provider="preferredProvider"
     />
 
+    <AppCard v-if="languageUnavailable" class="mb-6">
+      <div class="flex flex-col items-start gap-3 md:flex-row md:items-center md:justify-between">
+        <p class="text-sm text-ink-muted">{{ t('dashboard.languageUnavailable') }}</p>
+        <AppButton
+          variant="secondary"
+          class="shrink-0 whitespace-nowrap"
+          @click="router.push({ name: 'settings' })"
+        >
+          {{ t('dashboard.languageUnavailableAction') }}
+        </AppButton>
+      </div>
+    </AppCard>
+
     <AppCard v-if="status?.suggestHigherLevel" class="mb-6">
       <div class="flex flex-col items-start gap-3 md:flex-row md:items-center md:justify-between">
         <p class="text-sm text-ink-muted">{{ t('dashboard.levelHint') }}</p>
@@ -152,7 +168,7 @@ function onPractice() {
           </h2>
           <p class="text-sm text-ink-muted">{{ t('dashboard.generatePrompt') }}</p>
         </div>
-        <AppButton :disabled="!!setupMissing || busy" @click="generate(false)">
+        <AppButton :disabled="cannotGenerate || busy" @click="generate(false)">
           {{ t('dashboard.generateBtn') }}
         </AppButton>
       </div>
@@ -169,7 +185,7 @@ function onPractice() {
         <AppButton
           variant="secondary"
           size="sm"
-          :disabled="!!setupMissing || busy"
+          :disabled="cannotGenerate || busy"
           @click="generate(true)"
         >
           {{ t('dashboard.regenerate') }}
@@ -202,7 +218,7 @@ function onPractice() {
           </AppButton>
           <AppButton
             variant="ghost"
-            :disabled="!!setupMissing || busy"
+            :disabled="cannotGenerate || busy"
             @click="generateMore(topUpCount)"
           >
             {{ busy ? t('common.loading') : t('dashboard.generateMore', { count: topUpCount }) }}
@@ -216,9 +232,7 @@ function onPractice() {
       <ul class="divide-y divide-brand-100 dark:divide-surface-dark-muted">
         <li v-for="c in todayPreview" :key="c.id" class="py-3 flex justify-between">
           <span class="font-medium">
-            <span v-if="genderArticle(c.languageCode, c.gender)" class="text-ink-muted mr-1">{{
-              genderArticle(c.languageCode, c.gender)
-            }}</span>
+            <span v-if="c.article" class="text-ink-muted mr-1">{{ c.article }}</span>
             {{ c.lemma }}
           </span>
           <span class="text-ink-muted">{{ c.translation }}</span>

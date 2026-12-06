@@ -143,6 +143,8 @@ export function useDailyGeneration({
           ui.toast('error', t('dashboard.pickProvider'))
         } else if (httpStatus === 400 && msg.startsWith('LLM_API_KEY_MISSING')) {
           ui.toast('error', t('dashboard.addKey'))
+        } else if (httpStatus === 400 && msg.startsWith('TARGET_LANGUAGE_DISABLED')) {
+          ui.toast('error', t('dashboard.languageUnavailable'))
         } else {
           ui.toast(
             'error',
@@ -208,6 +210,8 @@ export function useDailyGeneration({
           ui.toast('error', t('dashboard.pickProvider'))
         } else if (msg.startsWith('LLM_API_KEY_MISSING')) {
           ui.toast('error', t('dashboard.addKey'))
+        } else if (msg.startsWith('TARGET_LANGUAGE_DISABLED')) {
+          ui.toast('error', t('dashboard.languageUnavailable'))
         } else {
           ui.toast('error', t('dashboard.generationFailed', { error: msg || t('errors.unknown') }))
         }

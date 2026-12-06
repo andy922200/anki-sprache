@@ -27,6 +27,7 @@ const ready = (id: string): CardDto => ({
   surfaceForm: null,
   partOfSpeech: null,
   gender: null,
+  article: null,
   ipa: null,
   translation: `meaning-${id}`,
   cefrLevel: 'A1',
