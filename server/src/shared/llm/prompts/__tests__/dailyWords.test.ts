@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildWordItemSchema, normalizeIpa } from '../dailyWords.js'
+import { buildDailyWordsPrompt, buildWordItemSchema, normalizeIpa } from '../dailyWords.js'
 
 const baseSentences = [{ text: 'Foo bar baz.', translation: 'foo bar baz.' }]
 
@@ -80,14 +80,78 @@ describe('buildWordItemSchema', () => {
     expect(out.lemma).toBe('die Stadt')
   })
 
-  it('falls back to no-op for unknown language codes', () => {
-    const out = buildWordItemSchema('fr').parse({
+  it('falls back to no-op for languages with no convention', () => {
+    const out = buildWordItemSchema('ja').parse({
       lemma: 'le chat',
       pos: 'NOUN',
       translation: 'cat',
       sentences: baseSentences,
     })
     expect(out.lemma).toBe('le chat')
+  })
+
+  it.each([
+    ['fr', 'le livre', 'livre', 'MASCULINE'],
+    ['fr', 'la maison', 'maison', 'FEMININE'],
+    ['fr', 'La Maison', 'Maison', 'FEMININE'],
+    ['es', 'el libro', 'libro', 'MASCULINE'],
+    ['es', 'la casa', 'casa', 'FEMININE'],
+  ] as const)('strips the %s article from %j and maps it to a gender', (lang, lemma, stripped, gender) => {
+    const out = buildWordItemSchema(lang).parse({
+      lemma,
+      pos: 'NOUN',
+      translation: 'x',
+      sentences: baseSentences,
+    })
+    expect(out.lemma).toBe(stripped)
+    expect(out.gender).toBe(gender)
+  })
+
+  it('strips the elided French article but leaves the gender to the LLM', () => {
+    const withGender = buildWordItemSchema('fr').parse({
+      lemma: "l'école",
+      pos: 'NOUN',
+      gender: 'FEMININE',
+      translation: 'school',
+      sentences: baseSentences,
+    })
+    expect(withGender.lemma).toBe('école')
+    expect(withGender.gender).toBe('FEMININE')
+
+    const without = buildWordItemSchema('fr').parse({
+      lemma: 'l\u2019arbre',
+      pos: 'NOUN',
+      translation: 'tree',
+      sentences: baseSentences,
+    })
+    expect(without.lemma).toBe('arbre')
+    expect(without.gender ?? null).toBeNull()
+  })
+
+  it.each([
+    ['fr', 'lame'],
+    ['fr', 'lecteur'],
+    ['es', 'ella'],
+    ['es', 'elefante'],
+  ])('does not mistake the start of %s %j for an article', (lang, lemma) => {
+    const out = buildWordItemSchema(lang).parse({
+      lemma,
+      pos: 'NOUN',
+      translation: 'x',
+      sentences: baseSentences,
+    })
+    expect(out.lemma).toBe(lemma)
+  })
+
+  it('keeps an explicit French gender over the article prefix', () => {
+    const out = buildWordItemSchema('fr').parse({
+      lemma: 'le mer',
+      pos: 'NOUN',
+      gender: 'FEMININE',
+      translation: 'sea',
+      sentences: baseSentences,
+    })
+    expect(out.gender).toBe('FEMININE')
   })
 
   it('normalizes IPA via the schema transform regardless of pos/language', () => {
@@ -115,5 +179,29 @@ describe('normalizeIpa', () => {
 
   it.each([null, undefined, '', '[]', '//', '   '])('returns null for %j', (input) => {
     expect(normalizeIpa(input)).toBeNull()
+  })
+})
+
+describe('buildDailyWordsPrompt', () => {
+  const prompt = (code: string) =>
+    buildDailyWordsPrompt({
+      targetLanguageCode: code,
+      targetLanguageName: code,
+      nativeLanguageName: 'English',
+      cefr: 'A1',
+      count: 3,
+      excludeLemmas: [],
+    }).user
+
+  it.each([
+    ['fr', 'French nouns: lemma is ONLY the noun itself'],
+    ['es', 'Spanish nouns: lemma is ONLY the noun itself'],
+  ])('gives %s its own noun rule', (code, rule) => {
+    expect(prompt(code)).toContain(rule)
+    expect(prompt(code)).not.toContain('do not prefix with articles or particles')
+  })
+
+  it('keeps the generic rule for a language without a convention', () => {
+    expect(prompt('ja')).toContain('do not prefix with articles or particles')
   })
 })

@@ -11,7 +11,7 @@ const { cardsRoutes } = await import('../cards.routes.js')
 // 2026-11-18 04:00 in Taipei (+8), but still 2026-11-17 in UTC.
 const NOW = new Date('2026-11-17T20:00:00Z')
 
-const makeState = (cardId: string, languageCode = 'de') => ({
+const makeState = (cardId: string, languageCode = 'de', gender: string | null = null) => ({
   cardId,
   due: new Date('2026-11-18T00:00:00Z'),
   state: 'REVIEW',
@@ -23,7 +23,7 @@ const makeState = (cardId: string, languageCode = 'de') => ({
     lemma: `lemma-${cardId}`,
     surfaceForm: null,
     partOfSpeech: 'NOUN',
-    gender: null,
+    gender,
     ipa: null,
     cefrLevel: 'A1',
     audioUrl: null,
@@ -36,6 +36,8 @@ interface SetupOpts {
   logCardIds?: string[] | null
   reviewedCardIds?: string[]
   timezone?: string
+  languageCode?: string
+  gender?: string | null
 }
 
 async function setup(opts: SetupOpts = {}) {
@@ -44,7 +46,7 @@ async function setup(opts: SetupOpts = {}) {
       findUniqueOrThrow: vi.fn(async () => ({
         cefrLevel: 'A1',
         nativeLanguageCode: 'en',
-        targetLanguageCode: 'de',
+        targetLanguageCode: opts.languageCode ?? 'de',
       })),
     },
     user: {
@@ -63,7 +65,9 @@ async function setup(opts: SetupOpts = {}) {
     userCardState: {
       // Deliberately unordered: the route must sort by its own card order.
       findMany: vi.fn(async (args: { where: { cardId: { in: string[] } } }) =>
-        [...args.where.cardId.in].reverse().map((id) => makeState(id)),
+        [...args.where.cardId.in]
+          .reverse()
+          .map((id) => makeState(id, opts.languageCode, opts.gender)),
       ),
     },
   }
@@ -160,5 +164,28 @@ describe('GET /cards/today', () => {
         where: { userId: 'u1', cardId: { in: ['a', 'b'] }, card: { is: { languageCode: 'de' } } },
       }),
     )
+  })
+})
+
+describe('card article', () => {
+  it.each([
+    ['de', 'DIE', 'die'],
+    ['pt', 'FEMININE', 'a'],
+    ['fr', 'MASCULINE', 'le'],
+    ['es', 'FEMININE', 'la'],
+  ])('shows the %s article of a %s noun as %j', async (languageCode, gender, article) => {
+    const { app } = await setup({ logCardIds: ['a'], languageCode, gender })
+
+    const [card] = (await getToday(app)).json()
+
+    expect(card.article).toBe(article)
+  })
+
+  it('has no article for a card without a gender', async () => {
+    const { app } = await setup({ logCardIds: ['a'], languageCode: 'fr', gender: null })
+
+    const [card] = (await getToday(app)).json()
+
+    expect(card.article).toBeNull()
   })
 })

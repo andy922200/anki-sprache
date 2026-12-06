@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { RATE_LIMITS } from '@/config/rate-limit.config.js'
 import type { CEFR as CefrLevel, Prisma } from '@/generated/prisma/client.js'
 import { ensureCardExamples } from './cards.service.js'
+import { genderArticle } from '@/shared/languages/articles.js'
 import { generationDateFor, localDayRange } from '@/shared/time/localDay.js'
 import {
   cefrSchema,
@@ -26,6 +27,7 @@ const cardDto = z.object({
   surfaceForm: z.string().nullable(),
   partOfSpeech: partOfSpeechSchema.nullable(),
   gender: genderSchema.nullable(),
+  article: z.string().nullable(),
   ipa: z.string().nullable(),
   translation: z.string(),
   cefrLevel: cefrSchema,
@@ -73,6 +75,7 @@ function toCardDto(card: CardWithRelations, state: CardStateRow | null): z.infer
     surfaceForm: card.surfaceForm,
     partOfSpeech: card.partOfSpeech,
     gender: card.gender,
+    article: genderArticle(card.languageCode, card.gender),
     ipa: card.ipa,
     translation: card.translations[0]?.translation ?? '',
     cefrLevel: card.cefrLevel,

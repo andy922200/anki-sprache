@@ -49,9 +49,32 @@ const LEMMA_CONVENTIONS: Record<string, LemmaConvention> = {
       '  Correct: { "lemma": "palavra", "pos": "NOUN", "gender": "FEMININE" }\n' +
       '  Wrong:   { "lemma": "a palavra", "pos": "NOUN", "gender": "FEMININE" }',
   },
-  // To enable a new language: append { articlePattern, toGender, promptRule } here.
-  // Romance languages (fr/es) can mirror `pt`, mapping their article to
-  // MASCULINE/FEMININE.
+  fr: {
+    // "l'" has no gender of its own, so the LLM's `gender` field is all we have for it.
+    articlePattern: /^(le|la|l['’])(?:\s+|(?<=['’]))(.+)$/i,
+    toGender: (a) => {
+      const article = a.toLowerCase()
+      return article === 'le' ? 'MASCULINE' : article === 'la' ? 'FEMININE' : null
+    },
+    promptRule:
+      "French nouns: lemma is ONLY the noun itself (lowercase), with NO article, not even l'. " +
+      'The gender goes in "gender" as MASCULINE (le) or FEMININE (la).\n' +
+      '  Correct: { "lemma": "maison", "pos": "NOUN", "gender": "FEMININE" }\n' +
+      '  Wrong:   { "lemma": "la maison", "pos": "NOUN", "gender": "FEMININE" }\n' +
+      '  Wrong:   { "lemma": "l\'école", "pos": "NOUN", "gender": "FEMININE" }',
+  },
+  es: {
+    articlePattern: /^(el|la)\s+(.+)$/i,
+    toGender: (a) => (a.toLowerCase() === 'el' ? 'MASCULINE' : 'FEMININE'),
+    promptRule:
+      'Spanish nouns: lemma is ONLY the noun itself (lowercase), with NO article. ' +
+      'The gender goes in "gender" as MASCULINE (el) or FEMININE (la), by the noun\'s real gender ' +
+      '(agua is FEMININE even though it takes el).\n' +
+      '  Correct: { "lemma": "casa", "pos": "NOUN", "gender": "FEMININE" }\n' +
+      '  Wrong:   { "lemma": "la casa", "pos": "NOUN", "gender": "FEMININE" }',
+  },
+  // To enable a new language: append { articlePattern, toGender, promptRule } here, add its
+  // articles to `shared/languages/articles.ts` and a voice to `shared/tts/adapters/google.ts`.
 }
 
 function getConvention(targetLanguageCode: string): LemmaConvention {

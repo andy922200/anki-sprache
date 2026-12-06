@@ -1,5 +1,6 @@
 import type { Redis } from 'ioredis'
-import type { Gender, PrismaClient } from '@/generated/prisma/client.js'
+import type { PrismaClient } from '@/generated/prisma/client.js'
+import { genderArticle } from '@/shared/languages/articles.js'
 import {
   buildAudioKey,
   extractKeyFromUrl,
@@ -12,19 +13,6 @@ import { buildTtsAdapter } from '@/shared/tts/ttsClient.js'
 const LOCK_TTL_SECONDS = 30
 const LOCK_POLL_INTERVAL_MS = 400
 const LOCK_WAIT_TIMEOUT_MS = 20000
-
-// The definite article shown/spoken with a lemma. German stores its article as
-// the gender value (der/die/das); Portuguese maps MASCULINE/FEMININE → o/a.
-function genderArticle(languageCode: string, gender: Gender | null): string | null {
-  if (!gender) return null
-  if (languageCode === 'pt') {
-    if (gender === 'MASCULINE') return 'o'
-    if (gender === 'FEMININE') return 'a'
-    return null
-  }
-  if (gender === 'DER' || gender === 'DIE' || gender === 'DAS') return gender.toLowerCase()
-  return null
-}
 
 export type AudioKind = 'lemma' | 'example'
 
