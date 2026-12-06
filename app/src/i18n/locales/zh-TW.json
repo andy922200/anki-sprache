@@ -65,7 +65,14 @@
     "shortfallEmptyRetry": "這次只湊到 {got} 個新單字（目標 {target} 個）。\n\n要再試一次補足嗎？（今天還可補足 {left} 次）",
     "shortfallLimitReached": "今天補足的次數已用完，牌組先維持 {got} 個新單字。明天會自動重新產生；若常常湊不滿，可到設定調高 CEFR 等級。",
     "levelHint": "最近幾次都湊不滿今日的新單字，這個等級的常用字你可能已經學得差不多了。可以到設定調高 CEFR 等級。",
-    "levelHintAction": "前往設定"
+    "levelHintAction": "前往設定",
+    "timezoneHint": {
+      "message": "你的時區仍是 UTC，但這個瀏覽器位於 {zone}。換日與每日新單字都是依你的時區在當地 04:00 進行，維持 UTC 會讓這兩者的時間跟著偏移。",
+      "accept": "改用這個時區",
+      "keep": "維持 UTC",
+      "saved": "已更新時區",
+      "failed": "無法更新時區"
+    }
   },
   "review": {
     "remaining": "還剩 {count} 張",
