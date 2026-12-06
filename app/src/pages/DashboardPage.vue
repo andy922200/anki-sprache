@@ -9,6 +9,7 @@ import type { ApiRequestConfig } from '@/composables/useAxios'
 import { useDailyGeneration } from '@/composables/useDailyGeneration'
 import { useAuthStore } from '@/stores/auth.store'
 import { useSettingsStore } from '@/stores/settings.store'
+import { articlePrefix } from '@/utils/article'
 import * as generationApi from '@/api/generation.api'
 import * as cardsApi from '@/api/cards.api'
 import * as llmKeysApi from '@/api/llmKeys.api'
@@ -50,8 +51,22 @@ const deckSummary = computed<string>(() => {
   }
   return t(short ? 'dashboard.deckSummaryShort' : 'dashboard.deckSummary', { count, target })
 })
+interface PreviewItem {
+  id: string
+  articlePrefix: string
+  lemma: string
+  translation: string
+}
+
 const PREVIEW_COUNT = 5
-const todayPreview = computed<CardDto[]>(() => dueCards.value.slice(0, PREVIEW_COUNT))
+const todayPreview = computed<PreviewItem[]>(() =>
+  dueCards.value.slice(0, PREVIEW_COUNT).map((c) => ({
+    id: c.id,
+    articlePrefix: articlePrefix(c.article),
+    lemma: c.lemma,
+    translation: c.translation,
+  })),
+)
 
 // "Top up" affordance shows whenever today's deck exists and the due queue
 // has dropped below the user's daily target. Keeping the trigger explicit
@@ -231,10 +246,10 @@ function onPractice() {
       <h2 class="mb-3 text-lg font-semibold">{{ t('dashboard.preview') }}</h2>
       <ul class="divide-y divide-brand-100 dark:divide-surface-dark-muted">
         <li v-for="c in todayPreview" :key="c.id" class="py-3 flex justify-between">
-          <span class="font-medium">
-            <span v-if="c.article" class="text-ink-muted mr-1">{{ c.article }}</span>
-            {{ c.lemma }}
-          </span>
+          <span class="font-medium"
+            ><span v-if="c.articlePrefix" class="text-ink-muted">{{ c.articlePrefix }}</span
+            >{{ c.lemma }}</span
+          >
           <span class="text-ink-muted">{{ c.translation }}</span>
         </li>
       </ul>

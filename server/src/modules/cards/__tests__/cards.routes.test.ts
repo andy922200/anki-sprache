@@ -11,7 +11,13 @@ const { cardsRoutes } = await import('../cards.routes.js')
 // 2026-11-18 04:00 in Taipei (+8), but still 2026-11-17 in UTC.
 const NOW = new Date('2026-11-17T20:00:00Z')
 
-const makeState = (cardId: string, languageCode = 'de', gender: string | null = null) => ({
+interface CardOptions {
+  languageCode?: string
+  gender?: string | null
+  lemma?: string
+}
+
+const makeState = (cardId: string, options: CardOptions = {}) => ({
   cardId,
   due: new Date('2026-11-18T00:00:00Z'),
   state: 'REVIEW',
@@ -19,11 +25,11 @@ const makeState = (cardId: string, languageCode = 'de', gender: string | null = 
   lapses: 0,
   card: {
     id: cardId,
-    languageCode,
-    lemma: `lemma-${cardId}`,
+    languageCode: options.languageCode ?? 'de',
+    lemma: options.lemma ?? `lemma-${cardId}`,
     surfaceForm: null,
     partOfSpeech: 'NOUN',
-    gender,
+    gender: options.gender ?? null,
     ipa: null,
     cefrLevel: 'A1',
     audioUrl: null,
@@ -32,12 +38,10 @@ const makeState = (cardId: string, languageCode = 'de', gender: string | null = 
   },
 })
 
-interface SetupOpts {
+interface SetupOpts extends CardOptions {
   logCardIds?: string[] | null
   reviewedCardIds?: string[]
   timezone?: string
-  languageCode?: string
-  gender?: string | null
 }
 
 async function setup(opts: SetupOpts = {}) {
@@ -67,7 +71,7 @@ async function setup(opts: SetupOpts = {}) {
       findMany: vi.fn(async (args: { where: { cardId: { in: string[] } } }) =>
         [...args.where.cardId.in]
           .reverse()
-          .map((id) => makeState(id, opts.languageCode, opts.gender)),
+          .map((id) => makeState(id, opts)),
       ),
     },
   }
@@ -177,6 +181,19 @@ describe('card article', () => {
     ['es', 'FEMININE', 'la'],
   ])('shows the %s article of a %s noun as %j', async (languageCode, gender, article) => {
     const { app } = await setup({ logCardIds: ['a'], languageCode, gender })
+
+    const [card] = (await getToday(app)).json()
+
+    expect(card.article).toBe(article)
+  })
+
+  it.each([
+    ['FEMININE', 'eau', "l'"],
+    ['MASCULINE', 'ami', "l'"],
+    ['FEMININE', 'maison', 'la'],
+    ['MASCULINE', 'haricot', 'le'],
+  ])('elides the French article of a %s noun "%s" to %j', async (gender, lemma, article) => {
+    const { app } = await setup({ logCardIds: ['a'], languageCode: 'fr', gender, lemma })
 
     const [card] = (await getToday(app)).json()
 

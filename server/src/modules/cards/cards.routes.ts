@@ -75,7 +75,7 @@ function toCardDto(card: CardWithRelations, state: CardStateRow | null): z.infer
     surfaceForm: card.surfaceForm,
     partOfSpeech: card.partOfSpeech,
     gender: card.gender,
-    article: genderArticle(card.languageCode, card.gender),
+    article: genderArticle(card.languageCode, card.gender, card.lemma),
     ipa: card.ipa,
     translation: card.translations[0]?.translation ?? '',
     cefrLevel: card.cefrLevel,

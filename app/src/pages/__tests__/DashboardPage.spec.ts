@@ -153,6 +153,16 @@ describe('DashboardPage', () => {
       expect(items[0]!.text()).toContain('la maison')
       expect(items[1]!.text()).not.toContain('la ')
     })
+
+    it('writes an elided article right against the lemma', async () => {
+      const wrapper = await mountDashboard({
+        due: [{ ...card('eau'), languageCode: 'fr', article: "l'" }],
+      })
+
+      const text = wrapper.find('li').text()
+      expect(text).toContain("l'eau")
+      expect(text).not.toContain("l' eau")
+    })
   })
 
   describe('a target language that has been disabled', () => {

@@ -1,6 +1,6 @@
 import type { Redis } from 'ioredis'
 import type { PrismaClient } from '@/generated/prisma/client.js'
-import { genderArticle } from '@/shared/languages/articles.js'
+import { genderArticle, withArticle } from '@/shared/languages/articles.js'
 import {
   buildAudioKey,
   extractKeyFromUrl,
@@ -35,10 +35,10 @@ async function loadTarget(
     })
     if (!card) return null
     // Gendered nouns: synthesize "<article> <noun>" (e.g. "die Stadt", "a
-    // palavra") so the audio matches what the UI renders and reinforces gender
-    // memorization.
-    const article = genderArticle(card.languageCode, card.gender)
-    const text = article ? `${article} ${card.lemma}` : card.lemma
+    // palavra", "l'eau") so the audio matches what the UI renders and reinforces
+    // gender memorization.
+    const article = genderArticle(card.languageCode, card.gender, card.lemma)
+    const text = withArticle(article, card.lemma)
     return { id: card.id, text, languageCode: card.languageCode, audioUrl: card.audioUrl }
   }
   const example = await prisma.exampleSentence.findUnique({
