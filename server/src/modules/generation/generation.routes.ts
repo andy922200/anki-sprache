@@ -37,7 +37,6 @@ async function isUserGenerationJobInFlight(
   })
 }
 
-
 export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
   app.decorateRequest('llmRateKey', '')
   app.addHook('preHandler', app.authenticate)
@@ -83,7 +82,9 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
     )
     if (result.allowed) return
     reply.header('retry-after', String(result.retryAfterSeconds))
-    throw app.httpErrors.tooManyRequests(`Rate limit exceeded, retry in ${result.retryAfterSeconds}s`)
+    throw app.httpErrors.tooManyRequests(
+      `Rate limit exceeded, retry in ${result.retryAfterSeconds}s`,
+    )
   }
 
   app.post(
@@ -151,9 +152,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
         },
       })
       if (!key) {
-        throw app.httpErrors.badRequest(
-          `LLM_API_KEY_MISSING:${settings.preferredLlmProvider}`,
-        )
+        throw app.httpErrors.badRequest(`LLM_API_KEY_MISSING:${settings.preferredLlmProvider}`)
       }
 
       // No deterministic jobId — BullMQ treats existing jobIds as no-op,

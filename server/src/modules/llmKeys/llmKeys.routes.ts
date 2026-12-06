@@ -3,7 +3,6 @@ import { z } from 'zod'
 import { encryptSecret } from '@/shared/crypto/aesGcm.js'
 import { llmProviderSchema } from '@/shared/schemas/enums.js'
 
-
 const maskedKeyDto = z.object({
   provider: llmProviderSchema,
   keyFingerprint: z.string(),
@@ -13,21 +12,17 @@ const maskedKeyDto = z.object({
 export const llmKeysRoutes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('preHandler', app.authenticate)
 
-  app.get(
-    '/',
-    { schema: { response: { 200: z.array(maskedKeyDto) } } },
-    async (req) => {
-      const rows = await app.prisma.llmApiKey.findMany({
-        where: { userId: req.user!.userId },
-        orderBy: { provider: 'asc' },
-      })
-      return rows.map((r) => ({
-        provider: r.provider,
-        keyFingerprint: r.keyFingerprint,
-        updatedAt: r.updatedAt.toISOString(),
-      }))
-    },
-  )
+  app.get('/', { schema: { response: { 200: z.array(maskedKeyDto) } } }, async (req) => {
+    const rows = await app.prisma.llmApiKey.findMany({
+      where: { userId: req.user!.userId },
+      orderBy: { provider: 'asc' },
+    })
+    return rows.map((r) => ({
+      provider: r.provider,
+      keyFingerprint: r.keyFingerprint,
+      updatedAt: r.updatedAt.toISOString(),
+    }))
+  })
 
   app.put(
     '/:provider',

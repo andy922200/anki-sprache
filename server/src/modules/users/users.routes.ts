@@ -29,21 +29,17 @@ export const usersRoutes: FastifyPluginAsyncZod = async (app) => {
     }
   })
 
-  app.patch(
-    '/',
-    { schema: { body: patchUserSchema, response: { 200: userDto } } },
-    async (req) => {
-      const user = await app.prisma.user.update({
-        where: { id: req.user!.userId },
-        data: req.body,
-      })
-      return {
-        id: user.id,
-        email: user.email,
-        displayName: user.displayName,
-        avatarUrl: user.avatarUrl,
-        timezone: user.timezone,
-      }
-    },
-  )
+  app.patch('/', { schema: { body: patchUserSchema, response: { 200: userDto } } }, async (req) => {
+    const user = await app.prisma.user.update({
+      where: { id: req.user!.userId },
+      data: req.body,
+    })
+    return {
+      id: user.id,
+      email: user.email,
+      displayName: user.displayName,
+      avatarUrl: user.avatarUrl,
+      timezone: user.timezone,
+    }
+  })
 }
