@@ -59,7 +59,6 @@
     "@biomejs/biome": "^2.4.13",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^22.19.17",
-    "prettier": "^3.8.3",
     "prisma": "^7.10.1",
     "tsc-alias": "^1.8.16",
     "tsx": "^4.21.0",
