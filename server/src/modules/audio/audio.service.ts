@@ -8,6 +8,7 @@ import {
   publicUrlFor,
   uploadAudio,
 } from '@/shared/storage/r2.js'
+import { acquireLock } from '@/shared/lock/redisLock.js'
 import { buildTtsAdapter } from '@/shared/tts/ttsClient.js'
 
 const LOCK_TTL_SECONDS = 30
@@ -106,8 +107,8 @@ export async function ensureAudio(
   }
 
   const lockKey = `tts:lock:${kind}:${id}`
-  const acquired = await redis.set(lockKey, '1', 'EX', LOCK_TTL_SECONDS, 'NX')
-  if (!acquired) {
+  const lock = await acquireLock(redis, lockKey, LOCK_TTL_SECONDS)
+  if (!lock) {
     const peerUrl = await waitForPeerResult(prisma, kind, id)
     if (peerUrl) return peerUrl
     throw new Error('Audio synthesis timed out waiting for peer')
@@ -147,6 +148,6 @@ export async function ensureAudio(
     await persistAudioUrl(prisma, kind, id, url)
     return url
   } finally {
-    await redis.del(lockKey)
+    await lock.release()
   }
 }

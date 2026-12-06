@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { OAuth2Client } from 'google-auth-library'
-import type { PrismaClient, User } from '@/generated/prisma/client.js'
 import jwt from 'jsonwebtoken'
 import { env } from '@/config/env.config.js'
+import type { PrismaClient, User } from '@/generated/prisma/client.js'
+import { isValidTimezone } from '@/shared/time/timezone.js'
 
 const googleClient = new OAuth2Client(env.GOOGLE_CLIENT_ID)
 
@@ -36,6 +37,7 @@ export async function verifyGoogleIdToken(idToken: string): Promise<VerifiedGoog
 export async function upsertUserFromGoogle(
   prisma: PrismaClient,
   profile: VerifiedGoogleProfile,
+  timezone?: string,
 ): Promise<User> {
   const existing = await prisma.oAuthAccount.findUnique({
     where: { provider_providerAccountId: { provider: 'GOOGLE', providerAccountId: profile.sub } },
@@ -52,6 +54,8 @@ export async function upsertUserFromGoogle(
         email: profile.email,
         displayName: profile.name,
         avatarUrl: profile.picture ?? null,
+        // Only a new user takes the browser's zone; an existing one keeps what they chose.
+        ...(timezone && isValidTimezone(timezone) ? { timezone } : {}),
       },
     })
     await tx.oAuthAccount.create({
@@ -73,11 +77,9 @@ export async function upsertUserFromGoogle(
 }
 
 export function signAccessToken(user: Pick<User, 'id' | 'email'>): string {
-  return jwt.sign(
-    { userId: user.id, email: user.email, type: 'access' },
-    env.JWT_ACCESS_SECRET,
-    { expiresIn: env.ACCESS_TOKEN_TTL as jwt.SignOptions['expiresIn'] },
-  )
+  return jwt.sign({ userId: user.id, email: user.email, type: 'access' }, env.JWT_ACCESS_SECRET, {
+    expiresIn: env.ACCESS_TOKEN_TTL as jwt.SignOptions['expiresIn'],
+  })
 }
 
 export function signRefreshToken(user: Pick<User, 'id' | 'email'>): {

@@ -3,6 +3,7 @@ import { EXAMPLES_PER_LEVEL_TARGET } from '@/config/limits.config.js'
 import type { CEFR, PrismaClient } from '@/generated/prisma/client.js'
 import { pruneExamples } from '@/shared/audio/pruneExamples.js'
 import { LlmRequestError, toLlmRequestError } from '@/shared/llm/errors.js'
+import { acquireLock } from '@/shared/lock/redisLock.js'
 import { extractJson } from '@/shared/llm/json.js'
 import { getAdapterForUser } from '@/shared/llm/llmClient.js'
 import {
@@ -12,6 +13,8 @@ import {
 } from '@/shared/llm/prompts/cardExamples.js'
 
 const LOCK_TTL_SECONDS = 60
+// The page stops waiting after 30 s (`ENSURE_EXAMPLES_TIMEOUT_MS` in app/src/api/cards.api.ts).
+const EXAMPLES_REQUEST_TIMEOUT_MS = 25_000
 const LOCK_WAIT_TIMEOUT_MS = 20000
 const LOCK_POLL_INTERVAL_MS = 500
 
@@ -94,8 +97,8 @@ export async function ensureCardExamples(
   }
 
   const lockKey = `lock:ensure-examples:${cardId}:${cefrLevel}:${native}`
-  const acquired = await redis.set(lockKey, '1', 'EX', LOCK_TTL_SECONDS, 'NX')
-  if (!acquired) {
+  const lock = await acquireLock(redis, lockKey, LOCK_TTL_SECONDS)
+  if (!lock) {
     const deadline = Date.now() + LOCK_WAIT_TIMEOUT_MS
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, LOCK_POLL_INTERVAL_MS))
@@ -149,7 +152,11 @@ export async function ensureCardExamples(
 
     let res: Awaited<ReturnType<typeof adapter.complete>>
     try {
-      res = await adapter.complete({ ...prompt, attempts: 1 })
+      res = await adapter.complete({
+        ...prompt,
+        attempts: 1,
+        timeoutMs: EXAMPLES_REQUEST_TIMEOUT_MS,
+      })
     } catch (err) {
       const llmErr = toLlmRequestError(err)
       await logUsage({ errorCode: llmErr.message })
@@ -221,6 +228,6 @@ export async function ensureCardExamples(
     const cacheKeys = await redis.keys(`cards:due:${userId}:*`)
     if (cacheKeys.length) await redis.del(...cacheKeys)
   } finally {
-    await redis.del(lockKey)
+    await lock.release()
   }
 }

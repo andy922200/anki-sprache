@@ -7,6 +7,7 @@ import AppButton from '@/components/common/AppButton.vue'
 import LlmSetupCard from '@/components/common/LlmSetupCard.vue'
 import type { ApiRequestConfig } from '@/composables/useAxios'
 import { useDailyGeneration } from '@/composables/useDailyGeneration'
+import { useTimezoneHint } from '@/composables/useTimezoneHint'
 import { useAuthStore } from '@/stores/auth.store'
 import { useSettingsStore } from '@/stores/settings.store'
 import { articlePrefix } from '@/utils/article'
@@ -108,6 +109,19 @@ async function refresh(config?: ApiRequestConfig) {
 // After refresh(), not with the other composables: it takes status and refresh.
 const { busy, generate, generateMore } = useDailyGeneration({ status, refresh })
 
+const {
+  suggestedTimezone,
+  suggestedLabel,
+  saving: savingTimezone,
+  accept: acceptSuggestedTimezone,
+  dismiss: keepUtc,
+} = useTimezoneHint()
+
+// "Today" is the user's local day, so what the server reports changes with the timezone.
+async function acceptTimezone() {
+  if (await acceptSuggestedTimezone()) await refresh()
+}
+
 onMounted(async () => {
   await settings.load()
   await refresh()
@@ -140,6 +154,27 @@ function onPractice() {
         {{ t('dashboard.dailyNew') }}:
         <strong>{{ settings.settings?.dailyNewCount ?? '—' }}</strong>
       </p>
+    </AppCard>
+
+    <AppCard v-if="suggestedTimezone" class="mb-6">
+      <div class="flex flex-col items-start gap-3 md:flex-row md:items-center md:justify-between">
+        <p class="text-sm text-ink-muted">
+          {{ t('dashboard.timezoneHint.message', { zone: suggestedLabel }) }}
+        </p>
+        <div class="flex shrink-0 gap-2">
+          <AppButton class="whitespace-nowrap" :disabled="savingTimezone" @click="acceptTimezone">
+            {{ t('dashboard.timezoneHint.accept') }}
+          </AppButton>
+          <AppButton
+            variant="secondary"
+            class="whitespace-nowrap"
+            :disabled="savingTimezone"
+            @click="keepUtc"
+          >
+            {{ t('dashboard.timezoneHint.keep') }}
+          </AppButton>
+        </div>
+      </div>
     </AppCard>
 
     <LlmSetupCard

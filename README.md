@@ -129,7 +129,7 @@ Access Token 只存在記憶體、Refresh Token 僅存 httpOnly cookie，使用�
 
 ### 自動佈署（GitHub Actions）
 
-推到 `master` 且動到後端相關檔案時，[`deploy.yml`](./.github/workflows/deploy.yml) 會先跑後端的型別檢查、lint 與測試，全部通過才把 `server`、`worker` 映像 build 後推到 GHCR，再經 Cloudflare Tunnel SSH 進 VM 執行 `docker compose pull && up -d`，最後打 `/health` 確認。每次佈署前會先把 `deploy/compose.yml` 複製到 VM 的 `~/deploy/`（覆蓋原檔），所以 compose 以 repo 為準；`.env`、`app.env`、`backup.env` 不同步，維持只存在 VM。VM 上不需要 clone 原始碼。
+推到 `master` 且動到後端相關檔案時，[`deploy.yml`](./.github/workflows/deploy.yml) 會先跑後端的型別檢查、lint 與測試，全部通過才把 `server`、`worker` 映像 build 後推到 GHCR，再經 Cloudflare Tunnel SSH 進 VM 執行 `docker compose pull && up -d`，最後打 `/health` 確認。每次佈署前會先把 `deploy/compose.yml` 與 `deploy/backup.sh` 複製到 VM 的 `~/deploy/`（覆蓋原檔），所以兩者都以 repo 為準；`.env`、`app.env`、`backup.env` 不同步，維持只存在 VM。接著執行 `backup.sh` 備份資料庫，**備份失敗就停在這裡，不會換版本**（換版本時 `server` 會跑 migration，沒有備份就沒有回滾點）。VM 上不需要 clone 原始碼。
 
 一次性設定：
 
@@ -149,17 +149,21 @@ Access Token 只存在記憶體、Refresh Token 僅存 httpOnly cookie，使用�
 | Build output directory | `app/dist` |
 | 環境變數 | `VITE_API_BASE_URL=https://anki-api.example.com`、`VITE_GOOGLE_CLIENT_ID`、`NODE_VERSION=22`、`PNPM_VERSION=10.33.2` |
 
-Custom domain 設為 `anki.example.com`，並將它加入 Google OAuth 的 Authorized JavaScript origins。`Dockerfile.app`（nginx）仍保留，可用於不走 Pages 的情況。
+Custom domain 設為 `anki.example.com`，並將它加入 Google OAuth 的 Authorized JavaScript origins。
+
+Pages 由 Cloudflare 自己從 Git 建置，不經 `deploy.yml`。[`pages.yml`](./.github/workflows/pages.yml) 在每次推到 `master` 時等 Cloudflare 的 GitHub App 回報的 `Cloudflare Pages` check run（腳本 [`wait-pages-deploy.sh`](./.github/scripts/wait-pages-deploy.sh)），成功就在 run 的摘要寫預覽網址，建置失敗、逾時或一直沒出現就亮紅燈。它只觀察、不佈署，與後端佈署互不依賴，也不需要 Cloudflare 的 API token。
+
+`Dockerfile.app`（nginx）仍保留，可用於不走 Pages 的情況。
 
 ### 備份與還原
 
-`deploy/backup.sh` 以 `pg_dump -Fc` 匯出並上傳到 R2，建議用 cron 每天執行（VM 時區為 UTC）：
+`deploy/backup.sh` 以 `pg_dump -Fc` 匯出並上傳到 R2。每次自動佈署前會先跑一次（見上方「自動佈署」），也建議用 cron 每天執行（VM 時區為 UTC）：
 
 ```
 0 19 * * * /home/ubuntu/deploy/backup.sh >> /home/ubuntu/deploy/backup.log 2>&1
 ```
 
-憑證放在 `deploy/backup.env`（見 `backup.env.example`）。請使用只能存取備份 bucket 的 R2 token，並在 bucket 設定生命週期規則（例如 30 天後刪除）。還原時，`pg_restore` 所屬的 Postgres 主版本不可低於匯出端：
+`backup.sh` 由 `deploy.yml` 在每次佈署時覆蓋到 VM 的同一個路徑（cron 指向的位置不變），所以不要在 VM 上直接改它，改 repo 的版本；改動要等下一次佈署才會到 VM。憑證放在 `deploy/backup.env`（見 `backup.env.example`）。請使用只能存取備份 bucket 的 R2 token，並在 bucket 設定生命週期規則（例如 30 天後刪除）。還原時，`pg_restore` 所屬的 Postgres 主版本不可低於匯出端：
 
 ```bash
 docker compose exec -T postgres pg_restore -U anki -d anki_sprache --clean --if-exists --no-owner --no-privileges < anki.dump

@@ -5,6 +5,7 @@ import {
   SENTENCE_MAX_LENGTH,
 } from '@/config/limits.config.js'
 import type { Gender } from '@/generated/prisma/enums.js'
+import { LLM_REQUEST_TIMEOUT_MS } from '@/shared/llm/limits.js'
 import { genderSchema, partOfSpeechSchema } from '@/shared/schemas/enums.js'
 
 // Per-language convention for how an LLM-emitted lemma should look.
@@ -144,6 +145,21 @@ export function buildWordResponseSchema(targetLanguageCode: string) {
 }
 
 export type WordItem = z.infer<ReturnType<typeof buildWordItemSchema>>
+
+// A word with its two example sentences and their translations is about 130-180 Claude tokens
+// (more for CJK and IPA), so this leaves headroom. Only tokens actually written are billed.
+const TOKENS_PER_WORD = 250
+const MIN_OUTPUT_TOKENS = 2048
+// Output speed is about 60 tokens/s on the slowest provider, so each word asked for adds time.
+const SECONDS_PER_WORD = 2
+
+/** Room a request for `count` words needs: the cap on its reply and how long one try may take. */
+export function dailyWordsBudget(count: number) {
+  return {
+    maxTokens: Math.max(MIN_OUTPUT_TOKENS, 512 + count * TOKENS_PER_WORD),
+    timeoutMs: LLM_REQUEST_TIMEOUT_MS + count * SECONDS_PER_WORD * 1000,
+  }
+}
 
 export function buildDailyWordsPrompt(params: {
   targetLanguageCode: string
