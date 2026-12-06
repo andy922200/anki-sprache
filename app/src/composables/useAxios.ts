@@ -7,6 +7,7 @@ import axios, {
 import { useAuthStore } from '@/stores/auth.store'
 import { useUiStore } from '@/stores/ui.store'
 import { i18n } from '@/i18n'
+import { retryAfterMinutes } from '@/utils/retryAfter'
 
 // skipErrorToast: the caller reports the failure itself, and only while someone is still waiting.
 export type ApiRequestConfig = AxiosRequestConfig & { skipErrorToast?: boolean }
@@ -41,7 +42,16 @@ export function requestErrorKey(error: unknown): string | null {
 
 export function toastRequestError(error: unknown): void {
   const key = requestErrorKey(error)
-  if (key) useUiStore().toast('error', i18n.global.t(key))
+  if (!key) return
+  const minutes =
+    key === 'errors.tooManyRequests' && axios.isAxiosError(error)
+      ? retryAfterMinutes(error.response?.headers['retry-after'])
+      : null
+  const message =
+    minutes === null
+      ? i18n.global.t(key)
+      : i18n.global.t('errors.tooManyRequestsRetry', { minutes })
+  useUiStore().toast('error', message)
 }
 
 instance.interceptors.request.use((config: InternalAxiosRequestConfig) => {

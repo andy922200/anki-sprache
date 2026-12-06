@@ -32,6 +32,7 @@ const card = (id: string): CardDto => ({
   surfaceForm: null,
   partOfSpeech: null,
   gender: null,
+  article: null,
   ipa: null,
   translation: `t-${id}`,
   cefrLevel: 'A1',
@@ -59,11 +60,19 @@ const status: GenerationStatusDto = {
   lastError: null,
   topUpsLeft: 3,
   suggestHigherLevel: false,
+  targetLanguageEnabled: true,
 }
 
-async function mountDashboard(opts: { due: CardDto[]; today?: CardDto[] }) {
+async function mountDashboard(opts: {
+  due: CardDto[]
+  today?: CardDto[]
+  languageEnabled?: boolean
+}) {
   mocks.getSettings.mockResolvedValue(settings)
-  mocks.getStatus.mockResolvedValue(status)
+  mocks.getStatus.mockResolvedValue({
+    ...status,
+    targetLanguageEnabled: opts.languageEnabled ?? true,
+  })
   mocks.getDue.mockResolvedValue(opts.due)
   mocks.getToday.mockResolvedValue(opts.today ?? [])
   mocks.listKeys.mockResolvedValue([
@@ -131,6 +140,53 @@ describe('DashboardPage', () => {
       // A MouseEvent here once reached the API as `count` and failed server validation.
       expect(mocks.generateMore).toHaveBeenCalledTimes(1)
       expect(mocks.generateMore).toHaveBeenCalledWith(5, false)
+    })
+  })
+
+  describe('preview article', () => {
+    it('shows the article the server sent in front of the lemma', async () => {
+      const wrapper = await mountDashboard({
+        due: [{ ...card('maison'), languageCode: 'fr', article: 'la' }, card('x')],
+      })
+
+      const items = wrapper.findAll('li')
+      expect(items[0]!.text()).toContain('la maison')
+      expect(items[1]!.text()).not.toContain('la ')
+    })
+
+    it('writes an elided article right against the lemma', async () => {
+      const wrapper = await mountDashboard({
+        due: [{ ...card('eau'), languageCode: 'fr', article: "l'" }],
+      })
+
+      const text = wrapper.find('li').text()
+      expect(text).toContain("l'eau")
+      expect(text).not.toContain("l' eau")
+    })
+  })
+
+  describe('a target language that has been disabled', () => {
+    it('says so, and points to Settings', async () => {
+      const wrapper = await mountDashboard({ due: [], today: [card('a')], languageEnabled: false })
+
+      expect(wrapper.text()).toContain('no longer available')
+      await findButton(wrapper, 'Choose another language')!.trigger('click')
+      expect(mocks.push).toHaveBeenCalledWith({ name: 'settings' })
+    })
+
+    it('does not let the user generate more, but still lets them practise', async () => {
+      const wrapper = await mountDashboard({ due: [], today: [card('a')], languageEnabled: false })
+
+      expect(findButton(wrapper, 'Generate 5 more')!.attributes('disabled')).toBeDefined()
+      expect(findButton(wrapper, 'Regenerate')!.attributes('disabled')).toBeDefined()
+      expect(findButton(wrapper, "Practice today's words")!.attributes('disabled')).toBeUndefined()
+    })
+
+    it('shows nothing extra while the language is available', async () => {
+      const wrapper = await mountDashboard({ due: [], today: [card('a')] })
+
+      expect(wrapper.text()).not.toContain('no longer available')
+      expect(findButton(wrapper, 'Generate 5 more')!.attributes('disabled')).toBeUndefined()
     })
   })
 })

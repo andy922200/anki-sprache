@@ -101,6 +101,11 @@ export function useDailyGeneration({
     busy.value = true
     let alreadyHadWords: string[] | null = null
     let shortfall: Shortfall | null = null
+    // A regenerate keeps the old deck on record until the new one is ready, so `done` alone
+    // would be true straight away; it is finished once the deck holds a card the old one lacked.
+    const oldCardIds = status.value?.cardIds ?? []
+    const isReady = (s: GenerationStatusDto): boolean =>
+      s.done && (!force || s.cardIds.some((id) => !oldCardIds.includes(id)))
     ui.beginBusy(t(force ? 'generation.regenerating' : 'generation.generating'))
     try {
       const res = await generationApi.generateToday({ force })
@@ -109,7 +114,7 @@ export function useDailyGeneration({
       } else {
         // `done: true` means DailyGenerationLog was committed — the
         // authoritative signal that cards exist.
-        const result = await pollStatus((s) => s.done)
+        const result = await pollStatus(isReady)
         if (result.kind === 'finished') {
           const { cardIds, lastError, topUpsLeft } = result.status
           ui.toast('success', t('dashboard.generated', { count: cardIds.length }))
@@ -143,6 +148,8 @@ export function useDailyGeneration({
           ui.toast('error', t('dashboard.pickProvider'))
         } else if (httpStatus === 400 && msg.startsWith('LLM_API_KEY_MISSING')) {
           ui.toast('error', t('dashboard.addKey'))
+        } else if (httpStatus === 400 && msg.startsWith('TARGET_LANGUAGE_DISABLED')) {
+          ui.toast('error', t('dashboard.languageUnavailable'))
         } else {
           ui.toast(
             'error',
@@ -208,6 +215,8 @@ export function useDailyGeneration({
           ui.toast('error', t('dashboard.pickProvider'))
         } else if (msg.startsWith('LLM_API_KEY_MISSING')) {
           ui.toast('error', t('dashboard.addKey'))
+        } else if (msg.startsWith('TARGET_LANGUAGE_DISABLED')) {
+          ui.toast('error', t('dashboard.languageUnavailable'))
         } else {
           ui.toast('error', t('dashboard.generationFailed', { error: msg || t('errors.unknown') }))
         }

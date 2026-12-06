@@ -155,10 +155,12 @@ export async function rotateRefreshToken(
   if (!user) throw new Error('User not found')
 
   const issued = await prisma.$transaction(async (tx) => {
-    await tx.refreshToken.update({
-      where: { id: stored.id },
+    // Claim the token in the write itself: a concurrent request that read it as live loses here.
+    const claimed = await tx.refreshToken.updateMany({
+      where: { id: stored.id, revokedAt: null },
       data: { revokedAt: new Date() },
     })
+    if (claimed.count === 0) throw new Error('Refresh token is invalid or revoked')
     const pair = await issueTokenPairAndStoreTx(tx, user, userAgent, ip)
     return pair
   })

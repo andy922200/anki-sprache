@@ -32,10 +32,18 @@
 - **每日單字生成**：改動 `generation.service.ts` 前先讀 [generation.md](./generation.md)，守住其中的順序與不變量。
 - **TTS 音檔**：一律經 `modules/audio/audio.service.ts` 的 `ensureAudio()`，不要直接呼叫 TTS 或 R2。
   - 流程：讀到 `audioUrl` 先以 `objectExists` 驗證 R2 上真的有（被外部刪掉就清掉欄位重做）→ Redis 鎖 `tts:lock:<kind>:<id>`（30 秒，拿不到就輪詢等對手結果，最多 20 秒）→ 以 `buildAudioKey(kind, languageCode, text)` 算 content-addressed key，R2 已有就只回寫 URL，沒有才呼叫 `shared/tts` 合成並 `uploadAudio`。
-  - 單字音檔唸的是「冠詞 + 單字」（如 `die Stadt`、`a palavra`），所以冠詞邏輯要與前端 `genderArticle()` 同步，見 [frontend.md](./frontend.md)。
+  - 單字音檔唸的是「冠詞 + 單字」（如 `die Stadt`、`a palavra`），冠詞來自 `shared/languages/articles.ts` 的 `genderArticle()`，與卡片 DTO 的 `article` 是同一份。
   - 例句會被 LLM 重新生成，其音檔不會去重；刪音檔或換語言時用 [setup-and-commands.md](./setup-and-commands.md) 的維護腳本清孤兒。
   - 本機 dev 與正式環境用不同 R2 bucket（設在各自的 `.env`），避免 dev 播放產生的例句音檔污染正式桶。
 - **快取**：`/cards/due` 有 60 秒 Redis 快取、`/cards/:id` 用 ETag；`POST /reviews` 成功後必須走既有的 invalidation（key 樣板 `cards:due:<userId>:*`）。
+
+## 啟用與新增語言
+
+- **開關在資料庫**：`Language.enabled`。啟用或停用只要改這個欄位（例：`UPDATE "Language" SET enabled = true WHERE code = 'fr';`），不用改程式碼或重新部署。`prisma/seed.ts` 每次啟動只補缺的語言，**不會**覆蓋既有列的 `enabled`。
+- **停用的效果**：目標語言被停用的使用者，每日排程會跳過他們；`POST /generate/today`、`POST /generate/more` 回 400 `TARGET_LANGUAGE_DISABLED`；`GET /generate/status` 的 `targetLanguageEnabled` 為 `false`，Dashboard 據此提示並停用生成按鈕。既有卡片仍可複習。設定頁會保留使用者目前的選項並標示「未開放」；只有「改變」目標語言時才要求該語言已啟用。
+- **`Gender` 是語法性別，不是冠詞**：所有語言共用 `MASCULINE` / `FEMININE` / `NEUTER`（德文 `der` / `die` / `das` 對應這三個值），冠詞由 `shared/languages/articles.ts` 依「語言＋性別」查表。
+- **新增一個語言要補**：`shared/llm/prompts/dailyWords.ts` 的 `LEMMA_CONVENTIONS`（去冠詞與性別對應、prompt 規則）、`shared/languages/articles.ts`（顯示與發音的冠詞）、`shared/tts/adapters/google.ts` 的 `VOICE_MAP`，以及 `Language` 資料列。目前 `de`、`pt`、`fr`、`es` 有冠詞規則；`ja`、`zh`、`en` 沒有，也不需要。
+- 法文名詞以母音或不送氣的 h 開頭時，冠詞是 `l'`（`l'eau`、`l'homme`），送氣 h（`le haricot`）則保留 `le` / `la`；規則與送氣 h 清單在 `articles.ts`，冠詞與單字的組合（`l'` 後不加空格）用同一份的 `withArticle()`，音檔文字也走它。`l'` 開頭的詞條存進資料庫時沒有性別，陰陽性由 LLM 的 `gender` 欄位決定。西班牙文用 `el` 的陰性名詞（`agua`）目前仍顯示 `la`。
 
 ## 後端 API 權限矩陣
 
@@ -62,8 +70,8 @@
 | POST | `/audio/examples/:exampleId` | ✅ | 同上，對象為例句 |
 | POST | `/reviews` | ✅ | 寫入後失效快取 |
 | GET | `/reviews/logbook` | ✅ | Cursor 分頁（預設 50、上限 100），支援 rating / mode 篩選 |
-| POST | `/generate/today` | ✅ | 202 Accepted 或 200（已完成） |
+| POST | `/generate/today` | ✅ | 202 Accepted 或 200（已完成）；目標語言已停用回 400 `TARGET_LANGUAGE_DISABLED` |
 | POST | `/generate/more` | ✅ | 追加 N 張卡；`fillShortfall: true` 為補足，見 [generation.md](./generation.md) |
-| GET | `/generate/status` | ✅ | 生成狀態 + 近期錯誤 |
+| GET | `/generate/status` | ✅ | 生成狀態 + 近期錯誤 + `targetLanguageEnabled` |
 | GET | `/health` | ❌ | 健康檢查 |
 | GET | `/docs` | ❌ | Swagger UI（正式環境不提供） |

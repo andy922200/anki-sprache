@@ -48,6 +48,7 @@ const makeStatus = (patch: Partial<GenerationStatusDto> = {}): GenerationStatusD
   lastError: null,
   topUpsLeft: 3,
   suggestHigherLevel: false,
+  targetLanguageEnabled: true,
   ...patch,
 })
 const pending = makeStatus()
@@ -244,6 +245,7 @@ describe('DashboardPage generation', () => {
     it.each([
       ['missing provider', httpError(400, 'LLM_PROVIDER_NOT_SET'), 'Pick a preferred LLM'],
       ['missing key', httpError(400, 'LLM_API_KEY_MISSING:OPENAI'), 'Add your API key'],
+      ['disabled language', httpError(400, 'TARGET_LANGUAGE_DISABLED'), 'no longer available'],
       ['other status', httpError(409, 'kaput'), 'Generation failed (409): kaput'],
       ['unexpected', new Error('oops'), 'Generation failed: oops'],
     ])('explains a %s failure', async (_name, error, message) => {
@@ -326,6 +328,7 @@ describe('DashboardPage generation', () => {
     it.each([
       ['missing provider', httpError(400, 'LLM_PROVIDER_NOT_SET'), 'Pick a preferred LLM'],
       ['missing key', httpError(400, 'LLM_API_KEY_MISSING:OPENAI'), 'Add your API key'],
+      ['disabled language', httpError(400, 'TARGET_LANGUAGE_DISABLED'), 'no longer available'],
       ['other status', httpError(409, 'TOP_UP_LIMIT'), 'Generation failed: TOP_UP_LIMIT'],
       ['unexpected', new Error('oops'), 'Generation failed: unknown error'],
     ])('explains a %s failure without refreshing', async (_name, error, message) => {

@@ -49,7 +49,7 @@ anki-sprache/
 │       ├── i18n/locales/   # en.json、zh-TW.json
 │       ├── router/         # 路由 + 守衛
 │       ├── types/          # domain DTO、google-identity.d.ts（補官方型別缺的按鈕主題）
-│       └── utils/          # gender.ts（依語言挑冠詞：德文 der/die/das、葡文 o/a）、googleIdentity.ts
+│       └── utils/          # googleIdentity.ts
 ├── server/                 # Fastify API + BullMQ worker
 │   ├── prisma.config.ts    # Prisma 7 設定檔（datasource URL、migrations、seed）
 │   ├── src/
@@ -62,6 +62,7 @@ anki-sprache/
 │   │   └── shared/
 │   │       ├── audio/pruneExamples.ts   # 裁剪例句並清理 R2 音檔（cards / generation 共用）
 │   │       ├── crypto/aesGcm.ts
+│   │       ├── languages/articles.ts  # 各語言的冠詞對照（卡片 DTO 的 `article`、TTS 唸的冠詞共用）
 │   │       ├── fsrs/scheduler.ts
 │   │       ├── llm/        # adapters + prompts + retry
 │   │       ├── plugins/    # auth / prisma / redis / bullmq / errorHandler
