@@ -38,7 +38,7 @@
     "deckSummaryShort": "已產生 {count} / {target} 個單字",
     "deckSummaryShortWithProvider": "透過 {provider} 產生了 {count} / {target} 個單字。",
     "regenerate": "重新產生",
-    "regenerateConfirm": "重新產生今日 {count} 個單字？\n\n尚未複習的卡片會被捨棄，已評分過的卡片仍保留在你的牌組中。",
+    "regenerateConfirm": "重新產生今日 {count} 個單字？\n\n新單字產生成功後，才會換掉尚未複習的卡片；若產生失敗，目前的牌組不受影響。已評分過的卡片一律保留。",
     "dueNow": "待複習",
     "cardsReady": "{count} 張卡片待複習",
     "runningLow": "目前 {count} 張，未達每日 {target} 張",

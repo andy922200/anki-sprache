@@ -20,8 +20,11 @@ export interface GenerateForUserInput {
   userId: string
   /** From `generationDateFor`: the user's local date as UTC midnight, not an instant. */
   generationDate: Date
-  /** Cards dropped by a forced regenerate; never re-picked in this run. */
-  excludeCardIds?: string[]
+  /**
+   * A forced regenerate: today's existing deck is replaced, but only once the new one is ready,
+   * so a failed run leaves the old deck as it was. Its cards are never re-picked.
+   */
+  replace?: boolean
 }
 
 export interface GenerateResult {
@@ -169,7 +172,7 @@ export async function generateForUser(
         },
       },
     })
-    if (alreadyDone) {
+    if (alreadyDone && !input.replace) {
       return {
         cardIds: alreadyDone.cardIds,
         createdNew: 0,
@@ -177,6 +180,7 @@ export async function generateForUser(
         provider: alreadyDone.provider,
       }
     }
+    const replaced = input.replace ? alreadyDone : null
 
     const existingStateIds = new Set(
       (
@@ -187,7 +191,7 @@ export async function generateForUser(
       ).map((r) => r.cardId),
     )
 
-    const excludeCardIds = input.excludeCardIds ?? []
+    const excludeCardIds = replaced?.cardIds ?? []
 
     // 1. Pick candidates from existing global cards at target CEFR.
     //    Only reuse cards that ALREADY have content in the user's native
@@ -245,6 +249,13 @@ export async function generateForUser(
     const finalCardIds = selected.map((c) => c.id)
     const now = new Date()
     await prisma.$transaction(async (tx) => {
+      if (replaced) {
+        // Unreviewed cards of the old deck go; reviewed ones (LEARNING/REVIEW/...) keep their progress.
+        await tx.userCardState.deleteMany({
+          where: { userId, cardId: { in: replaced.cardIds }, state: 'NEW' },
+        })
+        await tx.dailyGenerationLog.delete({ where: { id: replaced.id } })
+      }
       for (const cardId of finalCardIds) {
         await tx.userCardState.upsert({
           where: { userId_cardId: { userId, cardId } },

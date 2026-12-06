@@ -21,7 +21,7 @@ interface GenerationJobData {
   generationDate: string
   mode?: 'DAILY' | 'ADDITIONAL'
   count?: number
-  excludeCardIds?: string[]
+  replace?: boolean
 }
 
 const log = pino({
@@ -68,7 +68,7 @@ async function main() {
     const input: GenerateForUserInput = {
       userId: job.data.userId,
       generationDate: date,
-      excludeCardIds: job.data.excludeCardIds,
+      replace: job.data.replace,
     }
     log.info({ jobId: job.id, userId: input.userId }, 'generateForUser: start')
     const result = await generateForUser(prisma, redis, input)

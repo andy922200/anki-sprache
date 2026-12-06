@@ -38,7 +38,7 @@
     "deckSummaryShort": "{count} / {target} words generated",
     "deckSummaryShortWithProvider": "{count} / {target} words generated via {provider}.",
     "regenerate": "Regenerate",
-    "regenerateConfirm": "Regenerate today's {count} words?\n\nCards you haven't reviewed yet will be discarded. Cards you've already rated stay in your deck.",
+    "regenerateConfirm": "Regenerate today's {count} words?\n\nCards you haven't reviewed yet are replaced once the new words are ready. If generation fails, your current deck stays as it is. Cards you've already rated always stay.",
     "dueNow": "Due now",
     "cardsReady": "{count} card ready | {count} cards ready",
     "runningLow": "{count} due, below your daily target of {target}",

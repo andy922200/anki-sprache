@@ -121,8 +121,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
 
       // Preflight: we can only generate if user has a preferred LLM provider
       // AND has uploaded an API key for that provider. Surface the reason
-      // synchronously so the UI can guide the user. Runs before the force
-      // delete below so a failed preflight never discards today's cards.
+      // synchronously so the UI can guide the user.
       if (!settings.targetLanguage.enabled) {
         throw app.httpErrors.badRequest('TARGET_LANGUAGE_DISABLED')
       }
@@ -140,35 +139,17 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
         )
       }
 
-      if (existing && force) {
-        // Regenerate: drop today's log and any NEW (unreviewed) user-card
-        // states for those cards. Reviewed cards (LEARNING/REVIEW/...) stay
-        // so we don't blow away progress.
-        await app.prisma.$transaction([
-          app.prisma.userCardState.deleteMany({
-            where: {
-              userId,
-              cardId: { in: existing.cardIds },
-              state: 'NEW',
-            },
-          }),
-          app.prisma.dailyGenerationLog.delete({
-            where: { id: existing.id },
-          }),
-        ])
-        const cacheKeys = await app.redis.keys(`cards:due:${userId}:*`)
-        if (cacheKeys.length) await app.redis.del(...cacheKeys)
-      }
-
       // No deterministic jobId — BullMQ treats existing jobIds as no-op,
       // which would silently swallow retries after a previous failure.
       // Idempotency is enforced in generation.service.ts via the
       // DailyGenerationLog unique constraint + Redis lock.
+      // A forced regenerate leaves today's deck alone here: the worker swaps it for the new one
+      // only after that one exists, so a failed run never leaves the user without a deck.
       await app.redis.del(noNewWordsKey(userId))
       const job = await app.queues.userGeneration.add('generateForUser', {
         userId,
         generationDate: generationDate.toISOString(),
-        excludeCardIds: force && existing ? existing.cardIds : undefined,
+        replace: force,
       })
       reply.code(202)
       return { jobId: job.id!, status: 'queued' as const }

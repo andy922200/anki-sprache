@@ -11,5 +11,6 @@
 - 順序：今天已有 `DailyGenerationLog` 就直接回傳 → 先 `pickRandomCards` 從全站詞庫挑（排除使用者已有的卡，且須已有其母語翻譯與例句；上限為 `dailyNewCount`，追加則為 `count`）→ 不足才呼叫 LLM（`fillFromLlm`，最多兩輪）。
 - LLM 提的字只在「使用者自己已有」時才被拒；全站已有但使用者沒有的字會沿用並補翻譯 / 例句（`backfillCard`）。prompt 不帶詞庫，靠事後比對。
 - 一張都湊不到須丟 `NoNewWordsError` 且**不寫空的今日記錄**（否則今天會被誤判為已完成）；worker 以 `UnrecoverableError` 不自動重試。
+- 強制重新產生（`POST /generate/today?force=true`）：路由**不刪任何東西**，只排帶 `replace: true` 的工作；worker 在新卡組寫入成功的同一個 transaction 裡，才刪舊的 NEW 狀態與舊 log（已複習過的卡片保留），舊卡組的卡片不會被重新挑到。所以生成失敗時舊卡組原封不動。代價：重新產生期間 `/generate/status` 仍回舊卡組的 `done: true`，前端要等到出現不在舊卡組裡的卡片才算完成（`useDailyGeneration`）。
 - 湊不滿的補足：前端確認後走 `POST /generate/more` 帶 `fillShortfall: true`，每天最多 `MAX_DAILY_TOP_UPS` 次（`limits.config.ts`），超過回 409 `TOP_UP_LIMIT`；一般的「追加」不計入。
 - Redis key（皆為短期暫存）：`gen:no-new-words:<userId>`（1 小時，供 UI 詢問重試，每次請求前清除）、`gen:rejected-lemmas:<userId>`（24 小時，被拒的字，下次請求自動帶入 prompt 避開，最多 `MAX_AVOID_LEMMAS` 個）、`gen:top-ups:<userId>:<date>`（補足次數，`<date>` 為使用者當地日期）、`gen:short-streak:<userId>`（連續湊不滿次數，達 `SHORT_STREAK_HINT_THRESHOLD` 時 `/generate/status` 回 `suggestHigherLevel`，Dashboard 提示調高 CEFR）。

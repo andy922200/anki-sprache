@@ -89,18 +89,18 @@ describe('POST /generate/today?force=true', () => {
     expect(queues.userGeneration.add).not.toHaveBeenCalled()
   })
 
-  it('drops only unreviewed (NEW) states and the log, then enqueues, once preflight passes', async () => {
+  it('leaves today’s cards alone and asks the worker to replace them once preflight passes', async () => {
     const { app, prisma, queues } = await setup({ provider: 'GOOGLE', hasKey: true })
     const res = await app.inject({ method: 'POST', url: '/generate/today?force=true' })
     expect(res.statusCode).toBe(202)
     expect(res.json()).toEqual({ jobId: 'job1', status: 'queued' })
-    expect(prisma.userCardState.deleteMany).toHaveBeenCalledWith({
-      where: { userId: 'u1', cardId: { in: ['c1', 'c2'] }, state: 'NEW' },
-    })
-    expect(prisma.dailyGenerationLog.delete).toHaveBeenCalledWith({ where: { id: 'log1' } })
+    // The old deck goes only when the new one exists, and that is the worker's call.
+    expect(prisma.$transaction).not.toHaveBeenCalled()
+    expect(prisma.userCardState.deleteMany).not.toHaveBeenCalled()
+    expect(prisma.dailyGenerationLog.delete).not.toHaveBeenCalled()
     expect(queues.userGeneration.add).toHaveBeenCalledWith(
       'generateForUser',
-      expect.objectContaining({ userId: 'u1', excludeCardIds: ['c1', 'c2'] }),
+      expect.objectContaining({ userId: 'u1', replace: true }),
     )
   })
 })
