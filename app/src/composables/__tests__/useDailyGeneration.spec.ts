@@ -103,6 +103,17 @@ describe('useDailyGeneration', () => {
       expect(messages()).toEqual([expect.stringMatching(/^info:Still generating/)])
     })
 
+    it('reports why it failed when the status carries an error and the old deck stays', async () => {
+      mocks.getStatus.mockResolvedValue(
+        statusWith(['old1', 'old2'], { lastError: 'models/x is not found' }),
+      )
+      const { generate, messages } = setup(['old1', 'old2'])
+
+      await runPolling(generate(true))
+
+      expect(messages()).toEqual([expect.stringContaining('models/x is not found')])
+    })
+
     it('stops waiting as soon as the LLM reports only words the user already has', async () => {
       mocks.getStatus.mockResolvedValue(
         statusWith(['old1', 'old2'], { lastError: 'NO_NEW_WORDS:livro,bom' }),

@@ -201,12 +201,24 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
         ? `NO_NEW_WORDS:${(JSON.parse(noNewWords) as string[]).join(',')}`
         : null
 
+      // The most recent failed LLM call, so the UI can show the real error instead of spinning.
+      const recentFailure = async () =>
+        (
+          await app.prisma.llmUsageLog.findFirst({
+            where: { userId, purpose: 'DAILY_GEN', success: false, createdAt: { gte: oneHourAgo } },
+            orderBy: { createdAt: 'desc' },
+          })
+        )?.errorCode ?? null
+
       if (log) {
+        // A regenerate keeps the old deck on record until the new one is ready, so a deck being
+        // here does not mean the latest run worked: once no job is left to retry, say why it failed.
+        const stillRunning = await isUserGenerationJobInFlight(app.queues.userGeneration, userId)
         return {
           done: true,
           cardIds: log.cardIds,
           provider: log.provider,
-          lastError: noNewWordsError,
+          lastError: noNewWordsError ?? (stillRunning ? null : await recentFailure()),
           topUpsLeft: topUps,
           suggestHigherLevel,
           targetLanguageEnabled,
@@ -244,20 +256,11 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
       // Not yet done AND no job in flight — surface the most recent failed
       // LLM call so the UI can show the real error instead of silently
       // spinning forever.
-      const recentFail = await app.prisma.llmUsageLog.findFirst({
-        where: {
-          userId,
-          purpose: 'DAILY_GEN',
-          success: false,
-          createdAt: { gte: oneHourAgo },
-        },
-        orderBy: { createdAt: 'desc' },
-      })
       return {
         done: false,
         cardIds: [],
         provider: null,
-        lastError: recentFail?.errorCode ?? null,
+        lastError: await recentFailure(),
         topUpsLeft: topUps,
         suggestHigherLevel,
         targetLanguageEnabled,

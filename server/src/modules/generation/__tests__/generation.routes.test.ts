@@ -15,12 +15,16 @@ async function setup(opts: {
   hasKey: boolean
   timezone?: string
   languageEnabled?: boolean
+  recentFailure?: string
+  jobInFlight?: boolean
 }) {
   const prisma = {
     user: {
       findUniqueOrThrow: vi.fn(async () => ({ timezone: opts.timezone ?? 'UTC' })),
     },
-    llmUsageLog: { findFirst: vi.fn(async () => null) },
+    llmUsageLog: {
+      findFirst: vi.fn(async () => (opts.recentFailure ? { errorCode: opts.recentFailure } : null)),
+    },
     userSettings: {
       findUnique: vi.fn(async () => ({
         preferredLlmProvider: opts.provider,
@@ -47,7 +51,12 @@ async function setup(opts: {
     incr: vi.fn(async () => 1),
     expire: vi.fn(),
   }
-  const queues = { userGeneration: { add: vi.fn(async () => ({ id: 'job1' })) } }
+  const queues = {
+    userGeneration: {
+      add: vi.fn(async () => ({ id: 'job1' })),
+      getJobs: vi.fn(async () => (opts.jobInFlight ? [{ data: { userId: 'u1' } }] : [])),
+    },
+  }
 
   const app = Fastify()
   app.setValidatorCompiler(validatorCompiler)
@@ -102,6 +111,35 @@ describe('POST /generate/today?force=true', () => {
       'generateForUser',
       expect.objectContaining({ userId: 'u1', replace: true }),
     )
+  })
+})
+
+describe('GET /generate/status after a failed regenerate', () => {
+  // The old deck stays on record while a regenerate runs, so the deck being there says nothing
+  // about whether the new run worked.
+  const status = async (opts: { recentFailure?: string; jobInFlight?: boolean }) => {
+    const { app } = await setup({ provider: 'GOOGLE', hasKey: true, ...opts })
+    return (await app.inject({ method: 'GET', url: '/generate/status' })).json()
+  }
+
+  it('reports the failure once no job is left to retry', async () => {
+    const body = await status({ recentFailure: 'models/x is not found' })
+
+    expect(body).toMatchObject({
+      done: true,
+      cardIds: ['c1', 'c2'],
+      lastError: 'models/x is not found',
+    })
+  })
+
+  it('stays quiet while a job is still queued, active or retrying', async () => {
+    const body = await status({ recentFailure: 'models/x is not found', jobInFlight: true })
+
+    expect(body.lastError).toBeNull()
+  })
+
+  it('reports no error when nothing failed', async () => {
+    expect((await status({})).lastError).toBeNull()
   })
 })
 
