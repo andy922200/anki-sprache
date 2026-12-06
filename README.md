@@ -153,8 +153,6 @@ Custom domain 設為 `anki.example.com`，並將它加入 Google OAuth 的 Autho
 
 Pages 由 Cloudflare 自己從 Git 建置，不經 `deploy.yml`。[`pages.yml`](./.github/workflows/pages.yml) 在每次推到 `master` 時等 Cloudflare 的 GitHub App 回報的 `Cloudflare Pages` check run（腳本 [`wait-pages-deploy.sh`](./.github/scripts/wait-pages-deploy.sh)），成功就在 run 的摘要寫預覽網址，建置失敗、逾時或一直沒出現就亮紅燈。它只觀察、不佈署，與後端佈署互不依賴，也不需要 Cloudflare 的 API token。
 
-`Dockerfile.app`（nginx）仍保留，可用於不走 Pages 的情況。
-
 ### 備份與還原
 
 `deploy/backup.sh` 以 `pg_dump -Fc` 匯出並上傳到 R2。每次自動佈署前會先跑一次（見上方「自動佈署」），也建議用 cron 每天執行（VM 時區為 UTC）：
