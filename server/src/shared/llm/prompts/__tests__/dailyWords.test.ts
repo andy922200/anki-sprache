@@ -12,19 +12,45 @@ describe('buildWordItemSchema', () => {
       sentences: baseSentences,
     })
     expect(out.lemma).toBe('Stadt')
-    expect(out.gender).toBe('DIE')
+    expect(out.gender).toBe('FEMININE')
+  })
+
+  it.each([
+    ['der Zug', 'Zug', 'MASCULINE'],
+    ['die Stadt', 'Stadt', 'FEMININE'],
+    ['das Kind', 'Kind', 'NEUTER'],
+  ] as const)('strips the German article from %j to %s and maps it to %s', (lemma, stripped, gender) => {
+    const out = buildWordItemSchema('de').parse({
+      lemma,
+      pos: 'NOUN',
+      translation: 'x',
+      sentences: baseSentences,
+    })
+    expect(out.lemma).toBe(stripped)
+    expect(out.gender).toBe(gender)
+  })
+
+  it('rejects the old German article values as a gender', () => {
+    const result = buildWordItemSchema('de').safeParse({
+      lemma: 'Stadt',
+      pos: 'NOUN',
+      gender: 'DIE',
+      translation: 'city',
+      sentences: baseSentences,
+    })
+    expect(result.success).toBe(false)
   })
 
   it('keeps explicit gender when LLM already provided one', () => {
     const out = buildWordItemSchema('de').parse({
       lemma: 'der Zug',
       pos: 'NOUN',
-      gender: 'DER',
+      gender: 'MASCULINE',
       translation: 'train',
       sentences: baseSentences,
     })
     expect(out.lemma).toBe('Zug')
-    expect(out.gender).toBe('DER')
+    expect(out.gender).toBe('MASCULINE')
   })
 
   it('strips Portuguese noun article and maps o/a to MASCULINE/FEMININE', () => {
@@ -199,6 +225,17 @@ describe('buildDailyWordsPrompt', () => {
   ])('gives %s its own noun rule', (code, rule) => {
     expect(prompt(code)).toContain(rule)
     expect(prompt(code)).not.toContain('do not prefix with articles or particles')
+  })
+
+  it('tells the model to use the same gender values for German as for every other language', () => {
+    expect(prompt('de')).toContain('MASCULINE (der), FEMININE (die) or NEUTER (das)')
+  })
+
+  it.each(['de', 'pt', 'fr', 'es', 'ja'])('no longer offers DER/DIE/DAS as a %s gender', (code) => {
+    expect(prompt(code)).not.toContain('DER')
+    expect(prompt(code)).not.toContain('DIE')
+    expect(prompt(code)).not.toContain('DAS')
+    expect(prompt(code)).toContain('"gender": "MASCULINE|FEMININE|NEUTER|null')
   })
 
   it('keeps the generic rule for a language without a convention', () => {

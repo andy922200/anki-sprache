@@ -1,9 +1,9 @@
 import type { Gender } from '@/generated/prisma/client.js'
 
-// German stores the article itself in `Gender`; the Romance languages store masculine/feminine.
+// `Gender` is grammatical gender, the same for every language; each language maps it to its own article.
 // A language missing here has no article (or none we show), so cards, audio and the UI skip it.
 const ARTICLES: Record<string, Partial<Record<Gender, string>>> = {
-  de: { DER: 'der', DIE: 'die', DAS: 'das' },
+  de: { MASCULINE: 'der', FEMININE: 'die', NEUTER: 'das' },
   pt: { MASCULINE: 'o', FEMININE: 'a' },
   fr: { MASCULINE: 'le', FEMININE: 'la' },
   es: { MASCULINE: 'el', FEMININE: 'la' },

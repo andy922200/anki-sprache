@@ -20,9 +20,12 @@ pnpm --filter ./app test               # 前端
 pnpm --filter ./server test            # 後端
 pnpm --filter ./server test:watch      # 後端 watch 模式
 pnpm --filter ./server test:r2         # 實際連 R2（需 server/.env；見下方說明）
+pnpm --filter ./server test:migration  # 實際連 Postgres 驗證 migration（需 MIGRATION_TEST_URL；見下方說明）
 ```
 
 `test:r2` 跑 `r2.live.test.ts`：在 `server/.env` 指向的 bucket 寫入一個 `verify/` 開頭的物件後刪除，bucket 名稱不是 `-dev` 結尾就拒絕執行。`pnpm test` 會略過它。升級 `@aws-sdk/client-s3` 或改 `r2.ts` 後要跑。
+
+`test:migration` 跑 `genderMigration.live.test.ts`：需要一個本機的拋棄式 Postgres（例：`docker run --rm -e POSTGRES_PASSWORD=test -p 5433:5432 postgres:18-alpine`），以 `MIGRATION_TEST_URL=postgresql://postgres:test@127.0.0.1:5433/postgres` 指定。測試會在其中建立 `gender_migration_test_` 開頭的臨時資料庫，先套用目標 migration 之前的所有 migration、塞入舊資料，再套用完整的 migrations 並驗證轉換結果，結束後刪除；連線主機不是本機就拒絕執行，`pnpm test` 會略過它。新增會轉換既有資料的 migration 時，比照這個做法補測試。
 
 ## 現況
 

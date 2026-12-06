@@ -169,7 +169,9 @@ describe('GET /cards/today', () => {
 
 describe('card article', () => {
   it.each([
-    ['de', 'DIE', 'die'],
+    ['de', 'MASCULINE', 'der'],
+    ['de', 'FEMININE', 'die'],
+    ['de', 'NEUTER', 'das'],
     ['pt', 'FEMININE', 'a'],
     ['fr', 'MASCULINE', 'le'],
     ['es', 'FEMININE', 'la'],

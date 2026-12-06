@@ -28,7 +28,7 @@
 
 ## 冠詞
 
-單字前的冠詞由後端決定：卡片 DTO 的 `article`（例：`die`、`a`、`le`），前端直接顯示，**不要**自行從 `gender` 推算，也不要對 `gender` 做 `toLowerCase()`（`Gender` 在德文是冠詞值 `DER` / `DIE` / `DAS`，在羅曼語系是 `MASCULINE` / `FEMININE`）。新增語言的冠詞見 [backend.md](./backend.md)「啟用與新增語言」，前端不用改。
+單字前的冠詞由後端決定：卡片 DTO 的 `article`（例：`die`、`a`、`le`），前端直接顯示，**不要**自行從 `gender` 推算，（`Gender` 是各語言共用的語法性別：`MASCULINE` / `FEMININE` / `NEUTER`，同一個值在不同語言對應不同冠詞）。新增語言的冠詞見 [backend.md](./backend.md)「啟用與新增語言」，前端不用改。
 
 ## 新增功能的既定路徑
 

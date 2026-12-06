@@ -7,8 +7,6 @@ import {
 import type { Gender } from '@/generated/prisma/enums.js'
 import { genderSchema, partOfSpeechSchema } from '@/shared/schemas/enums.js'
 
-// German stores its article as the Gender value; Romance languages store grammatical gender.
-
 // Per-language convention for how an LLM-emitted lemma should look.
 // Adding a new language = appending one entry below; the factory functions
 // below pick the right entry from `targetLanguageCode`.
@@ -32,12 +30,15 @@ const NO_CONVENTION: LemmaConvention = {
 const LEMMA_CONVENTIONS: Record<string, LemmaConvention> = {
   de: {
     articlePattern: /^(der|die|das)\s+(.+)$/i,
-    toGender: (a) => a.toUpperCase() as 'DER' | 'DIE' | 'DAS',
+    toGender: (a) => {
+      const article = a.toLowerCase()
+      return article === 'der' ? 'MASCULINE' : article === 'die' ? 'FEMININE' : 'NEUTER'
+    },
     promptRule:
       'German nouns: lemma is ONLY the noun itself (capitalized), with NO article. ' +
-      'The article goes in "gender" as DER/DIE/DAS.\n' +
-      '  Correct: { "lemma": "Stadt", "pos": "NOUN", "gender": "DIE" }\n' +
-      '  Wrong:   { "lemma": "die Stadt", "pos": "NOUN", "gender": "DIE" }\n' +
+      'The gender goes in "gender" as MASCULINE (der), FEMININE (die) or NEUTER (das).\n' +
+      '  Correct: { "lemma": "Stadt", "pos": "NOUN", "gender": "FEMININE" }\n' +
+      '  Wrong:   { "lemma": "die Stadt", "pos": "NOUN", "gender": "FEMININE" }\n' +
       '  Wrong:   { "lemma": "Die Stadt", "pos": "NOUN", "gender": null }',
   },
   pt: {
@@ -170,7 +171,7 @@ Return a JSON object with shape:
     {
       "lemma": "string (dictionary form, NO article — see rules)",
       "pos": "NOUN|VERB|ADJECTIVE|ADVERB|PRONOUN|PREPOSITION|CONJUNCTION|ARTICLE|INTERJECTION|NUMERAL",
-      "gender": "DER|DIE|DAS|MASCULINE|FEMININE|null (see rules — required for nouns in gendered languages, null otherwise)",
+      "gender": "MASCULINE|FEMININE|NEUTER|null (see rules — required for nouns in gendered languages, null otherwise)",
       "ipa": "string in /.../ form (phonemic), or null",
       "translation": "translation into ${params.nativeLanguageName}",
       "sentences": [
