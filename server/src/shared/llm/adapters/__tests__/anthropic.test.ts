@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createAnthropicAdapter } from '../anthropic.js'
 
@@ -63,5 +63,74 @@ describe('Anthropic adapter', () => {
       status: 401,
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  describe('time and retry limits', () => {
+    const unavailable = () =>
+      respond(503, { type: 'error', error: { type: 'overloaded_error', message: 'busy' } })
+
+    // A server that never answers: the request only ends when the SDK aborts it.
+    const hang = (_url: unknown, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+      })
+
+    beforeEach(() => vi.useFakeTimers())
+    afterEach(() => vi.useRealTimers())
+
+    it('tries 3 times in total on a persistent 503, not 3 x the SDK default', async () => {
+      fetchMock.mockImplementation(async () => unavailable())
+
+      const done = expect(adapter().complete({ system: 's', user: 'u' })).rejects.toMatchObject({
+        status: 503,
+      })
+      await vi.runAllTimersAsync()
+      await done
+
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+    })
+
+    it('tries only once when the caller asks to fail fast', async () => {
+      fetchMock.mockImplementation(async () => unavailable())
+
+      await expect(
+        adapter().complete({ system: 's', user: 'u', attempts: 1 }),
+      ).rejects.toMatchObject({ status: 503 })
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('gives up on a request that never answers after 45 seconds', async () => {
+      fetchMock.mockImplementation(hang)
+      let failed = false
+
+      const done = adapter()
+        .complete({ system: 's', user: 'u', attempts: 1 })
+        .catch(() => {
+          failed = true
+        })
+      await vi.advanceTimersByTimeAsync(44_000)
+      expect(failed).toBe(false)
+      await vi.advanceTimersByTimeAsync(2_000)
+      await done
+
+      expect(failed).toBe(true)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
+
+    it('uses the timeout the caller asks for', async () => {
+      fetchMock.mockImplementation(hang)
+      let failed = false
+
+      const done = adapter()
+        .complete({ system: 's', user: 'u', attempts: 1, timeoutMs: 5_000 })
+        .catch(() => {
+          failed = true
+        })
+      await vi.advanceTimersByTimeAsync(6_000)
+      await done
+
+      expect(failed).toBe(true)
+    })
   })
 })

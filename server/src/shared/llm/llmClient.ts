@@ -9,6 +9,8 @@ export interface LlmCompletionInput {
   user: string
   /** Total tries on retryable upstream errors; interactive callers pass 1 to fail fast. */
   attempts?: number
+  /** How long one try may take; interactive callers pass less than the page is willing to wait. */
+  timeoutMs?: number
 }
 
 export interface LlmCompletionOutput {

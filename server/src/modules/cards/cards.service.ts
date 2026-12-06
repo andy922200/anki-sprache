@@ -12,6 +12,8 @@ import {
 } from '@/shared/llm/prompts/cardExamples.js'
 
 const LOCK_TTL_SECONDS = 60
+// The page stops waiting after 30 s (`ENSURE_EXAMPLES_TIMEOUT_MS` in app/src/api/cards.api.ts).
+const EXAMPLES_REQUEST_TIMEOUT_MS = 25_000
 const LOCK_WAIT_TIMEOUT_MS = 20000
 const LOCK_POLL_INTERVAL_MS = 500
 
@@ -149,7 +151,11 @@ export async function ensureCardExamples(
 
     let res: Awaited<ReturnType<typeof adapter.complete>>
     try {
-      res = await adapter.complete({ ...prompt, attempts: 1 })
+      res = await adapter.complete({
+        ...prompt,
+        attempts: 1,
+        timeoutMs: EXAMPLES_REQUEST_TIMEOUT_MS,
+      })
     } catch (err) {
       const llmErr = toLlmRequestError(err)
       await logUsage({ errorCode: llmErr.message })

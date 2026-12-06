@@ -28,6 +28,7 @@
 - **FSRS 排程**：一切 `UserCardState` 更新必經 `server/src/shared/fsrs/scheduler.ts`；前端**不得**自行計算下次到期日。`elapsed_days` 已在 scheduler 內部以 `(now - last_review)` 即時計算，**不要**新增回對應的 Prisma 欄位（ts-fsrs v5 已標 `@deprecated`、v6 將移除）。
 - **BullMQ Queue**：新增佇列於 `shared/plugins/bullmq.plugin.ts` 註冊；生成類任務必搭 Redis 鎖（`SET ... NX`）避免同 `userId + date` 重複執行。
 - **LLM 呼叫**：統一透過 `shared/llm/llmClient.ts` 工廠 + `retry.ts` 指數退避，prompt 放 `shared/llm/prompts/`；每次呼叫都必須寫入 `LlmUsageLog`（成功 / 失敗皆是）。
+- **逾時與重試**：每個轉接層只留一層重試，`attempts` 就是總嘗試次數（預設 3；互動式呼叫傳 1）。OpenAI / Anthropic 關掉 SDK 內建重試（`maxRetries: 0`），改在每次請求依 `attempts` 設定；Google 的 SDK 本身不重試，仍走 `retry.ts`。每次嘗試預設最多 45 秒（`shared/llm/limits.ts`），呼叫端可用 `timeoutMs` 縮短（例句補齊 25 秒，要小於前端等待的 30 秒）。TTS 每次請求 8 秒。新增呼叫外部服務的程式要設逾時，且不要在 SDK 內建重試之上再疊一層。
 - **Prisma Client 實例化**：Prisma 7 強制使用 driver adapter。**所有** `new PrismaClient()` 呼叫（`prisma.plugin.ts`、`worker.ts`、`prisma/seed.ts`，以及 `scripts/audit-audio.ts`、`scripts/backfill-pt-gender.ts`）都必須傳入 `new PrismaPg({ connectionString: ... })`，且 `DATABASE_URL` 來源是 `prisma.config.ts`（migrate / seed）或 `env.DATABASE_URL`（runtime / 腳本）。
 - **每日單字生成**：改動 `generation.service.ts` 前先讀 [generation.md](./generation.md)，守住其中的順序與不變量。
 - **TTS 音檔**：一律經 `modules/audio/audio.service.ts` 的 `ensureAudio()`，不要直接呼叫 TTS 或 R2。
