@@ -17,6 +17,8 @@ async function setup(opts: {
   languageEnabled?: boolean
   recentFailure?: string
   jobInFlight?: boolean
+  /** How many units of the generate quota the incoming request would be counted as. */
+  quotaUsed?: number
 }) {
   const prisma = {
     user: {
@@ -47,8 +49,11 @@ async function setup(opts: {
   const redis = {
     keys: vi.fn(async () => []),
     get: vi.fn(async (_key: string): Promise<string | null> => null),
+    set: vi.fn(async () => 'OK'),
     del: vi.fn(),
-    incr: vi.fn(async () => 1),
+    // Quota counters answer with the configured use count, anything else (top-ups) with 1.
+    incr: vi.fn(async (key: string) => (key.startsWith('quota:') ? (opts.quotaUsed ?? 1) : 1)),
+    ttl: vi.fn(async () => 1500),
     expire: vi.fn(),
   }
   const queues = {
@@ -143,6 +148,85 @@ describe('GET /generate/status after a failed regenerate', () => {
   })
 })
 
+describe('the hourly quota on POST /generate/today', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  const quotaCalls = (redis: { incr: { mock: { calls: unknown[][] } } }) =>
+    redis.incr.mock.calls.filter(([key]) => String(key).startsWith('quota:'))
+  const post = (app: Awaited<ReturnType<typeof setup>>['app'], query = '') =>
+    app.inject({ method: 'POST', url: `/generate/today${query}` })
+
+  it.each([
+    ['no LLM provider is chosen', { provider: null, hasKey: false }],
+    ['the provider has no key', { provider: 'GOOGLE', hasKey: false }],
+    [
+      'the target language is disabled',
+      { provider: 'GOOGLE', hasKey: true, languageEnabled: false },
+    ],
+  ])('is not used up when %s', async (_reason, opts) => {
+    const { app, redis, queues } = await setup(opts)
+
+    expect((await post(app, '?force=true')).statusCode).toBe(400)
+
+    expect(quotaCalls(redis)).toHaveLength(0)
+    expect(queues.userGeneration.add).not.toHaveBeenCalled()
+  })
+
+  it('is not used up when today’s deck is already there', async () => {
+    const { app, redis } = await setup({ provider: 'GOOGLE', hasKey: true })
+
+    expect((await post(app)).statusCode).toBe(200)
+
+    expect(quotaCalls(redis)).toHaveLength(0)
+  })
+
+  it('is used once per job actually queued, keyed by user and model', async () => {
+    const { app, redis, queues } = await setup({ provider: 'GOOGLE', hasKey: true })
+
+    expect((await post(app, '?force=true')).statusCode).toBe(202)
+
+    expect(quotaCalls(redis)).toEqual([['quota:generate-today:u1:GOOGLE:default']])
+    expect(queues.userGeneration.add).toHaveBeenCalledTimes(1)
+  })
+
+  it('refuses with 429 and says when to retry once it is spent, queueing nothing', async () => {
+    const { app, queues } = await setup({ provider: 'GOOGLE', hasKey: true, quotaUsed: 1000 })
+
+    const res = await post(app, '?force=true')
+
+    expect(res.statusCode).toBe(429)
+    expect(res.headers['retry-after']).toBe('1500')
+    expect(queues.userGeneration.add).not.toHaveBeenCalled()
+  })
+})
+
+describe('the hourly quota on POST /generate/more', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  const more = (app: Awaited<ReturnType<typeof setup>>['app']) =>
+    app.inject({ method: 'POST', url: '/generate/more', payload: { count: 2 } })
+
+  it('is not used up by a request that is refused before queueing', async () => {
+    const { app, redis } = await setup({ provider: null, hasKey: false })
+
+    expect((await more(app)).statusCode).toBe(400)
+
+    expect(redis.incr.mock.calls.filter(([key]) => String(key).startsWith('quota:'))).toHaveLength(
+      0,
+    )
+  })
+
+  it('refuses with 429 and a retry time once it is spent', async () => {
+    const { app, queues } = await setup({ provider: 'GOOGLE', hasKey: true, quotaUsed: 1000 })
+
+    const res = await more(app)
+
+    expect(res.statusCode).toBe(429)
+    expect(res.headers['retry-after']).toBe('1500')
+    expect(queues.userGeneration.add).not.toHaveBeenCalled()
+  })
+})
+
 describe('POST /generate/today without force', () => {
   it('returns already-done and deletes nothing', async () => {
     const { app, prisma, queues } = await setup({ provider: 'GOOGLE', hasKey: true })
@@ -169,7 +253,8 @@ describe('POST /generate/more with fillShortfall', () => {
     const res = await post(app)
 
     expect(res.statusCode).toBe(202)
-    expect(redis.incr).toHaveBeenCalledTimes(1)
+    const topUpCounts = redis.incr.mock.calls.filter(([key]) => key.startsWith('gen:top-ups:'))
+    expect(topUpCounts).toHaveLength(1)
     expect(queues.userGeneration.add).toHaveBeenCalledTimes(1)
   })
 

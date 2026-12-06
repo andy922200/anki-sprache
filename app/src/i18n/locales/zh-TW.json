@@ -202,6 +202,7 @@
   },
   "errors": {
     "tooManyRequests": "請求過於頻繁 — 請稍慢一點",
+    "tooManyRequestsRetry": "請求過於頻繁 — 請約 {minutes} 分鐘後再試",
     "serverError": "伺服器錯誤，請再試一次",
     "networkError": "網路錯誤",
     "unknown": "未知錯誤",

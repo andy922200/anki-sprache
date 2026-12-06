@@ -202,6 +202,7 @@
   },
   "errors": {
     "tooManyRequests": "Too many requests — slow down",
+    "tooManyRequestsRetry": "Too many requests — try again in about {minutes} min",
     "serverError": "Server error, please try again",
     "networkError": "Network error",
     "unknown": "unknown error",

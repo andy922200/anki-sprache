@@ -53,6 +53,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     origin: env.CORS_ORIGIN.split(',').map((s) => s.trim()),
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    // The page lives on another origin and can only read these, so the 429 can say when to retry.
+    exposedHeaders: ['retry-after'],
   })
 
   // Infra plugins

@@ -12,6 +12,13 @@ export const RATE_LIMITS = {
   reviews: perMinute(120),
   audio: perHour(200, 60),
   examplesEnsure: perHour(120, 30),
-  generateToday: perHour(60, 5),
-  generateMore: perHour(60, 10),
+}
+
+/**
+ * Quotas for requests that queue LLM work. Counted by `spendQuota` once the work is really
+ * queued, not by the rate-limit plugin on arrival, so refused requests don't use them up.
+ */
+export const LLM_QUOTAS = {
+  generateToday: { max: isDev ? 60 : 5, windowSeconds: 60 * 60 },
+  generateMore: { max: isDev ? 60 : 10, windowSeconds: 60 * 60 },
 }

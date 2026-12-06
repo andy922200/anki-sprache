@@ -1,5 +1,5 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
-import type { FastifyRequest } from 'fastify'
+import type { FastifyReply, FastifyRequest } from 'fastify'
 import type { Queue } from 'bullmq'
 import { z } from 'zod'
 import { QUEUE_NAMES } from '@/shared/plugins/bullmq.plugin.js'
@@ -8,7 +8,8 @@ import {
   MAX_DAILY_TOP_UPS,
   SHORT_STREAK_HINT_THRESHOLD,
 } from '@/config/limits.config.js'
-import { RATE_LIMITS } from '@/config/rate-limit.config.js'
+import { LLM_QUOTAS } from '@/config/rate-limit.config.js'
+import { spendQuota, type QuotaLimit } from '@/shared/quota/quota.js'
 import { llmProviderSchema } from '@/shared/schemas/enums.js'
 import { generationDateFor, localDateFor } from '@/shared/time/localDay.js'
 import { noNewWordsKey, shortStreakKey } from './generation.service.js'
@@ -64,14 +65,30 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
     })
     req.llmRateKey = `${s?.preferredLlmProvider ?? 'NONE'}:${s?.preferredLlmModel ?? 'default'}`
   }
-  const llmScopedKey = (req: FastifyRequest) => `${req.user!.userId}:${req.llmRateKey}`
+
+  /**
+   * Spends one unit of a per-user, per-model quota, refusing with 429 and `Retry-After` when it
+   * is gone. Called right before queueing, so requests refused earlier don't use it up.
+   */
+  const spendLlmQuota = async (
+    req: FastifyRequest,
+    reply: FastifyReply,
+    name: string,
+    limit: QuotaLimit,
+  ) => {
+    const result = await spendQuota(
+      app.redis,
+      `quota:${name}:${req.user!.userId}:${req.llmRateKey}`,
+      limit,
+    )
+    if (result.allowed) return
+    reply.header('retry-after', String(result.retryAfterSeconds))
+    throw app.httpErrors.tooManyRequests(`Rate limit exceeded, retry in ${result.retryAfterSeconds}s`)
+  }
 
   app.post(
     '/today',
     {
-      config: {
-        rateLimit: { ...RATE_LIMITS.generateToday, keyGenerator: llmScopedKey },
-      },
       preHandler: attachLlmRateKey,
       schema: {
         querystring: z.object({
@@ -145,6 +162,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
       // DailyGenerationLog unique constraint + Redis lock.
       // A forced regenerate leaves today's deck alone here: the worker swaps it for the new one
       // only after that one exists, so a failed run never leaves the user without a deck.
+      await spendLlmQuota(req, reply, 'generate-today', LLM_QUOTAS.generateToday)
       await app.redis.del(noNewWordsKey(userId))
       const job = await app.queues.userGeneration.add('generateForUser', {
         userId,
@@ -271,9 +289,6 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/more',
     {
-      config: {
-        rateLimit: { ...RATE_LIMITS.generateMore, keyGenerator: llmScopedKey },
-      },
       preHandler: attachLlmRateKey,
       schema: {
         body: z.object({
@@ -317,8 +332,12 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
         throw app.httpErrors.badRequest('NO_DAILY_DECK')
       }
 
+      if (req.body.fillShortfall && (await topUpsLeft(userId, day)) === 0) {
+        throw app.httpErrors.conflict('TOP_UP_LIMIT')
+      }
+      await spendLlmQuota(req, reply, 'generate-more', LLM_QUOTAS.generateMore)
+
       if (req.body.fillShortfall) {
-        if ((await topUpsLeft(userId, day)) === 0) throw app.httpErrors.conflict('TOP_UP_LIMIT')
         const used = await app.redis.incr(topUpsKey(userId, day))
         if (used === 1) await app.redis.expire(topUpsKey(userId, day), 2 * 24 * 60 * 60)
       }
