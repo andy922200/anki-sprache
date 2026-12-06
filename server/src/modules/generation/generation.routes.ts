@@ -98,6 +98,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
 
       const settings = await app.prisma.userSettings.findUniqueOrThrow({
         where: { userId },
+        include: { targetLanguage: { select: { enabled: true } } },
       })
       const existing = await app.prisma.dailyGenerationLog.findUnique({
         where: {
@@ -122,6 +123,9 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
       // AND has uploaded an API key for that provider. Surface the reason
       // synchronously so the UI can guide the user. Runs before the force
       // delete below so a failed preflight never discards today's cards.
+      if (!settings.targetLanguage.enabled) {
+        throw app.httpErrors.badRequest('TARGET_LANGUAGE_DISABLED')
+      }
       if (!settings.preferredLlmProvider) {
         throw app.httpErrors.badRequest('LLM_PROVIDER_NOT_SET')
       }
@@ -183,6 +187,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
             lastError: z.string().nullable(),
             topUpsLeft: z.number().int(),
             suggestHigherLevel: z.boolean(),
+            targetLanguageEnabled: z.boolean(),
           }),
         },
       },
@@ -191,11 +196,13 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
       const userId = req.user!.userId
       const settings = await app.prisma.userSettings.findUniqueOrThrow({
         where: { userId },
+        include: { targetLanguage: { select: { enabled: true } } },
       })
       const { day, generationDate } = await todayFor(userId)
       const topUps = await topUpsLeft(userId, day)
       const streak = Number((await app.redis.get(shortStreakKey(userId))) ?? 0)
       const suggestHigherLevel = streak >= SHORT_STREAK_HINT_THRESHOLD
+      const targetLanguageEnabled = settings.targetLanguage.enabled
       const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000)
 
       const log = await app.prisma.dailyGenerationLog.findUnique({
@@ -221,6 +228,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
           lastError: noNewWordsError,
           topUpsLeft: topUps,
           suggestHigherLevel,
+          targetLanguageEnabled,
         }
       }
 
@@ -236,6 +244,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
           lastError: null,
           topUpsLeft: topUps,
           suggestHigherLevel,
+          targetLanguageEnabled,
         }
       }
 
@@ -247,6 +256,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
           lastError: noNewWordsError,
           topUpsLeft: topUps,
           suggestHigherLevel,
+          targetLanguageEnabled,
         }
       }
 
@@ -269,6 +279,7 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
         lastError: recentFail?.errorCode ?? null,
         topUpsLeft: topUps,
         suggestHigherLevel,
+        targetLanguageEnabled,
       }
     },
   )
@@ -290,7 +301,13 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const userId = req.user!.userId
-      const settings = await app.prisma.userSettings.findUniqueOrThrow({ where: { userId } })
+      const settings = await app.prisma.userSettings.findUniqueOrThrow({
+        where: { userId },
+        include: { targetLanguage: { select: { enabled: true } } },
+      })
+      if (!settings.targetLanguage.enabled) {
+        throw app.httpErrors.badRequest('TARGET_LANGUAGE_DISABLED')
+      }
       if (!settings.preferredLlmProvider) {
         throw app.httpErrors.badRequest('LLM_PROVIDER_NOT_SET')
       }

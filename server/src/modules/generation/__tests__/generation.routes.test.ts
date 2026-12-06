@@ -10,7 +10,12 @@ const { generationRoutes } = await import('../generation.routes.js')
 
 const EXISTING_LOG = { id: 'log1', cardIds: ['c1', 'c2'], provider: 'GOOGLE' }
 
-async function setup(opts: { provider: string | null; hasKey: boolean; timezone?: string }) {
+async function setup(opts: {
+  provider: string | null
+  hasKey: boolean
+  timezone?: string
+  languageEnabled?: boolean
+}) {
   const prisma = {
     user: {
       findUniqueOrThrow: vi.fn(async () => ({ timezone: opts.timezone ?? 'UTC' })),
@@ -23,6 +28,7 @@ async function setup(opts: { provider: string | null; hasKey: boolean; timezone?
       })),
       findUniqueOrThrow: vi.fn(async () => ({
         targetLanguageCode: 'pt',
+        targetLanguage: { enabled: opts.languageEnabled ?? true },
         preferredLlmProvider: opts.provider,
       })),
     },
@@ -210,5 +216,52 @@ describe.each([
       'generateMoreForUser',
       expect.objectContaining({ generationDate: generationDate.toISOString() }),
     )
+  })
+})
+
+describe('a target language that has been disabled', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('refuses a forced regenerate before it drops today’s cards', async () => {
+    const { app, prisma, queues } = await setup({
+      provider: 'GOOGLE',
+      hasKey: true,
+      languageEnabled: false,
+    })
+    const res = await app.inject({ method: 'POST', url: '/generate/today?force=true' })
+
+    expect(res.statusCode).toBe(400)
+    expect(res.json().message).toBe('TARGET_LANGUAGE_DISABLED')
+    expect(prisma.$transaction).not.toHaveBeenCalled()
+    expect(queues.userGeneration.add).not.toHaveBeenCalled()
+  })
+
+  it('refuses more words and does not use up a top-up', async () => {
+    const { app, redis, queues } = await setup({
+      provider: 'GOOGLE',
+      hasKey: true,
+      languageEnabled: false,
+    })
+    const res = await app.inject({
+      method: 'POST',
+      url: '/generate/more',
+      payload: { count: 2, fillShortfall: true },
+    })
+
+    expect(res.statusCode).toBe(400)
+    expect(res.json().message).toBe('TARGET_LANGUAGE_DISABLED')
+    expect(redis.incr).not.toHaveBeenCalled()
+    expect(queues.userGeneration.add).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [true, true],
+    [false, false],
+  ])('reports targetLanguageEnabled=%s as %s in the status', async (enabled, expected) => {
+    const { app } = await setup({ provider: 'GOOGLE', hasKey: true, languageEnabled: enabled })
+    const res = await app.inject({ method: 'GET', url: '/generate/status' })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.json().targetLanguageEnabled).toBe(expected)
   })
 })

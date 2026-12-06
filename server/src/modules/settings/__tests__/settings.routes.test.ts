@@ -27,7 +27,7 @@ const stored = {
   uiLanguage: 'EN',
 }
 
-async function setup() {
+async function setup(current: Partial<typeof stored> = {}) {
   const prisma = {
     language: {
       findUnique: vi.fn(async ({ where }: { where: { code: string } }) => {
@@ -35,7 +35,7 @@ async function setup() {
       }),
     },
     userSettings: {
-      findUniqueOrThrow: vi.fn(async () => stored),
+      findUniqueOrThrow: vi.fn(async () => ({ ...stored, ...current })),
       update: vi.fn(async ({ data }: { data: object }) => ({ ...stored, ...data })),
     },
   }
@@ -85,6 +85,15 @@ describe('PATCH /me/settings language codes', () => {
 
     expect(res.statusCode).toBe(400)
     expect(prisma.userSettings.update).not.toHaveBeenCalled()
+  })
+
+  it('lets a user keep a target language that was disabled since they chose it', async () => {
+    const { app, prisma } = await setup({ targetLanguageCode: 'ja' })
+
+    const res = await patch(app, { targetLanguageCode: 'ja', dailyNewCount: 8 })
+
+    expect(res.statusCode).toBe(200)
+    expect(prisma.userSettings.update).toHaveBeenCalledOnce()
   })
 
   it('does not look languages up when neither code changes', async () => {

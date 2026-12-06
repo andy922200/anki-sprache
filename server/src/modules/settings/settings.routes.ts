@@ -44,7 +44,9 @@ export const settingsRoutes: FastifyPluginAsyncZod = async (app) => {
     { schema: { body: patchSettingsSchema, response: { 200: settingsDto } } },
     async (req) => {
       const userId = req.user!.userId
-      if (req.body.targetLanguageCode) {
+      const prev = await app.prisma.userSettings.findUniqueOrThrow({ where: { userId } })
+      // Only a changed target must be enabled: users may stay on one disabled since they chose it.
+      if (req.body.targetLanguageCode && req.body.targetLanguageCode !== prev.targetLanguageCode) {
         const lang = await app.prisma.language.findUnique({
           where: { code: req.body.targetLanguageCode },
         })
@@ -56,7 +58,6 @@ export const settingsRoutes: FastifyPluginAsyncZod = async (app) => {
         })
         if (!lang) throw app.httpErrors.badRequest('Language not available')
       }
-      const prev = await app.prisma.userSettings.findUniqueOrThrow({ where: { userId } })
       // Normalize empty strings to null so adapter defaults apply.
       const data = { ...req.body }
       if (typeof data.preferredLlmModel === 'string' && data.preferredLlmModel.trim() === '') {

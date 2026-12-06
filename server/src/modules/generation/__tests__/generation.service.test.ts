@@ -361,6 +361,19 @@ describe('fanOutDailyGeneration', () => {
     expect(jobs).toEqual([{ userId: 'u1', generationDate: TAIPEI_DAY.toISOString() }])
   })
 
+  it('only considers users whose target language is enabled', async () => {
+    const { prisma, run } = fanOutSetup()
+    await run()
+
+    expect(prisma.user.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          settings: { is: { targetLanguage: { is: { enabled: true } } } },
+        }),
+      }),
+    )
+  })
+
   it('skips users whose local hour is not the fan-out hour', async () => {
     const { run, queue } = fanOutSetup({ timezone: 'UTC' })
 

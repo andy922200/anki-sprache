@@ -92,7 +92,7 @@ export async function fanOutDailyGeneration(
   now: Date,
 ): Promise<number> {
   const users = await prisma.user.findMany({
-    where: { deletedAt: null, settings: { isNot: null } },
+    where: { deletedAt: null, settings: { is: { targetLanguage: { is: { enabled: true } } } } },
     include: { settings: true },
   })
   let enqueued = 0
