@@ -1,0 +1,22 @@
+name: pages
+
+# 只觀察、不佈署：Cloudflare 自己從 Git 建置前端，這裡等它回報完成並在失敗時亮紅燈。
+# 與 deploy.yml 互不依賴，所以不設 paths（純前端的改動也要看得到）。
+on:
+  push:
+    branches: [master]
+
+jobs:
+  wait:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - run: .github/scripts/wait-pages-deploy.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
