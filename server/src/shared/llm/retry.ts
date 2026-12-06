@@ -20,10 +20,7 @@ export interface RetryOptions {
   onAttempt?: (attempt: number, err: unknown) => void
 }
 
-export async function retryable<T>(
-  fn: () => Promise<T>,
-  opts: RetryOptions = {},
-): Promise<T> {
+export async function retryable<T>(fn: () => Promise<T>, opts: RetryOptions = {}): Promise<T> {
   const attempts = opts.attempts ?? 3
   const baseDelay = opts.baseDelayMs ?? 1000
   const maxDelay = opts.maxDelayMs ?? 10000

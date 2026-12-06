@@ -95,9 +95,7 @@ export function normalizeIpa(raw: string | null | undefined): string | null {
 
 const baseFields = {
   lemma: z.string().min(1).max(60),
-  pos: partOfSpeechSchema
-    .nullable()
-    .optional(),
+  pos: partOfSpeechSchema.nullable().optional(),
   gender: genderSchema.nullable().optional(),
   ipa: z.string().max(80).nullable().optional(),
   translation: z.string().min(1).max(200),

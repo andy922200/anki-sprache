@@ -2,8 +2,12 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { MAX_DAILY_NEW_COUNT, MAX_DUE_CARDS } from '@/config/limits.config.js'
 import type { UserSettings } from '@/generated/prisma/client.js'
-import { cefrSchema, llmProviderSchema, themeSchema, uiLanguageSchema } from '@/shared/schemas/enums.js'
-
+import {
+  cefrSchema,
+  llmProviderSchema,
+  themeSchema,
+  uiLanguageSchema,
+} from '@/shared/schemas/enums.js'
 
 const settingsDto = z.object({
   targetLanguageCode: z.string(),

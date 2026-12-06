@@ -69,9 +69,7 @@ async function setup(opts: SetupOpts = {}) {
     userCardState: {
       // Deliberately unordered: the route must sort by its own card order.
       findMany: vi.fn(async (args: { where: { cardId: { in: string[] } } }) =>
-        [...args.where.cardId.in]
-          .reverse()
-          .map((id) => makeState(id, opts)),
+        [...args.where.cardId.in].reverse().map((id) => makeState(id, opts)),
       ),
     },
   }

@@ -11,11 +11,7 @@ const languageDto = z.object({
 export const languagesRoutes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('preHandler', app.authenticate)
 
-  app.get(
-    '/',
-    { schema: { response: { 200: z.array(languageDto) } } },
-    async () => {
-      return app.prisma.language.findMany({ orderBy: [{ enabled: 'desc' }, { code: 'asc' }] })
-    },
-  )
+  app.get('/', { schema: { response: { 200: z.array(languageDto) } } }, async () => {
+    return app.prisma.language.findMany({ orderBy: [{ enabled: 'desc' }, { code: 'asc' }] })
+  })
 }

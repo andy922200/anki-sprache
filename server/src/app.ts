@@ -35,7 +35,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
       level: env.LOG_LEVEL,
-      transport: isDev ? { target: 'pino-pretty', options: { translateTime: 'HH:MM:ss Z' } } : undefined,
+      transport: isDev
+        ? { target: 'pino-pretty', options: { translateTime: 'HH:MM:ss Z' } }
+        : undefined,
     },
     // Only the private network (cloudflared on the compose network) may speak for the client:
     // req.ip is then the rightmost public X-Forwarded-For entry, which Cloudflare appends itself.

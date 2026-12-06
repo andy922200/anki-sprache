@@ -5,7 +5,6 @@ import { z } from 'zod'
 import { scheduleReview } from '@/shared/fsrs/scheduler.js'
 import { fsrsRatingSchema, fsrsStateSchema, reviewModeSchema } from '@/shared/schemas/enums.js'
 
-
 const stateDto = z.object({
   due: z.string(),
   stability: z.number(),
@@ -101,10 +100,7 @@ export const reviewsRoutes: FastifyPluginAsyncZod = async (app) => {
       const keys = await app.redis.keys(pattern)
       if (keys.length) await app.redis.del(...keys)
 
-      const nextDueInMinutes = Math.max(
-        0,
-        Math.round((saved.due.getTime() - Date.now()) / 60000),
-      )
+      const nextDueInMinutes = Math.max(0, Math.round((saved.due.getTime() - Date.now()) / 60000))
 
       return {
         state: {

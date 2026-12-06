@@ -29,7 +29,9 @@ interface GenerationJobData {
 
 const log = pino({
   level: env.LOG_LEVEL,
-  transport: isDev ? { target: 'pino-pretty', options: { translateTime: 'HH:MM:ss Z' } } : undefined,
+  transport: isDev
+    ? { target: 'pino-pretty', options: { translateTime: 'HH:MM:ss Z' } }
+    : undefined,
 })
 
 async function main() {
