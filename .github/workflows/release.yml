@@ -1,0 +1,41 @@
+name: release
+
+# 合併到 master 後：依上一個 tag 之後的 commit 決定版號（沒有 feat / fix / perf 就不發版），
+# 等 deploy、pages、app-check 都成功，再改三個 package.json、打 tag，並以發版 PR 的描述建立 Release。
+# 用 GITHUB_TOKEN 推回 master 的版號 commit 不會再觸發任何 workflow。
+on:
+  push:
+    branches: [master]
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Decide version
+        id: next
+        run: |
+          version=$(.github/scripts/next-version.sh)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "next version: ${version:-none}"
+      - name: Wait for deployments
+        if: steps.next.outputs.version != ''
+        run: .github/scripts/wait-workflows.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA"
+      - name: Publish release
+        if: steps.next.outputs.version != ''
+        run: .github/scripts/publish-release.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$VERSION"
+        env:
+          VERSION: ${{ steps.next.outputs.version }}

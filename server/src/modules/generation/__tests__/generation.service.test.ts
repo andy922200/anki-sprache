@@ -1,13 +1,24 @@
 import type { Redis } from 'ioredis'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@/generated/prisma/client.js'
 
-// Each entry answers one LLM call: the lemmas to return, or an Error to throw.
+// Each entry answers one request for candidate words: the lemmas to return, or an Error to throw.
 let script: (string[] | Error)[] = []
+// Same for the requests that write words up; without an entry, exactly the named words come back.
+let entryScript: (string[] | Error)[] = []
+// An LLM that always opens with the same favourites, whatever the prompt says to avoid.
+let favourites: string[] | null = null
 const prompts: { system: string; user: string }[] = []
 const complete = async (input: { system: string; user: string }) => {
   prompts.push(input)
-  const next = script.shift()
+  // A request either names the words to write up, or says how many to come up with.
+  const named = [...input.user.matchAll(/^- (\S+) \([A-Z]+\)$/gm)].map((m) => m[1]!)
+  const howMany = Number(input.user.match(/(?:Produce|List) exactly (\d+)/)?.[1])
+  const next = named.length
+    ? (entryScript.shift() ?? named)
+    : favourites
+      ? favourites.slice(0, howMany)
+      : script.shift()
   if (!next) throw new Error('unexpected LLM call')
   if (next instanceof Error) throw next
   const word = (lemma: string) => ({
@@ -25,6 +36,8 @@ const complete = async (input: { system: string; user: string }) => {
 vi.mock('@/shared/llm/llmClient.js', () => ({
   getAdapterForUser: vi.fn(async () => ({ provider: 'GOOGLE', model: 'test-model', complete })),
 }))
+const listRequests = () => prompts.filter((p) => p.user.startsWith('List exactly'))
+const entryRequests = () => prompts.filter((p) => p.user.startsWith('Write vocabulary entries'))
 vi.mock('@/shared/audio/pruneExamples.js', () => ({ pruneExamples: vi.fn() }))
 
 const {
@@ -34,7 +47,9 @@ const {
   isAutomaticRetryPending,
   NoNewWordsError,
 } = await import('../generation.service.js')
-const { MAX_KNOWN_AVOID_LEMMAS } = await import('@/config/limits.config.js')
+const { MAX_LEARNED_WORDS_TO_AVOID, MAX_LEARNED_WORDS_SHOWN } = await import(
+  '@/config/limits.config.js'
+)
 
 // The lemma of each card the user already has, by id.
 const LEMMA_OF: Record<string, string> = { learned: 'livro', 'removed-bom': 'bom' }
@@ -51,6 +66,7 @@ function setup(
   todaysLog: { id: string; cardIds: string[]; provider: string } | null = null,
 ) {
   prompts.length = 0
+  entryScript = []
   const usage: { success: boolean }[] = []
   const logged: { cardIds: string[]; generationDate?: Date }[] = []
   const tx = {
@@ -148,9 +164,48 @@ describe('generateForUser', () => {
     const { daily } = setup()
     const result = await daily()
 
-    expect(prompts).toHaveLength(1)
+    expect(prompts).toHaveLength(2)
     expect(prompts[0]!.user).toContain('Avoid these lemmas: livro')
+    expect(prompts[1]!.user).toContain('- casa (ADJECTIVE)\n- sol (ADJECTIVE)\n')
     expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
+  })
+
+  it('asks for many candidates but writes up only as many as the deck needs', async () => {
+    script = [['livro', 'casa', 'sol', 'mar']]
+    const { daily } = setup()
+    const result = await daily()
+
+    expect(listRequests()[0]!.user).toContain('List exactly 30 ')
+    expect(entryRequests()[0]!.user).not.toContain('- mar')
+    expect(entryRequests()[0]!.user).not.toContain('- livro')
+    expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
+  })
+
+  it('writes up a word only once when the LLM names it twice', async () => {
+    script = [['casa', 'casa', 'sol']]
+    const { daily } = setup()
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
+  })
+
+  it('drops an entry for a word the user has, even though it was not picked', async () => {
+    script = [['casa', 'sol'], ['mar']]
+    const { daily } = setup()
+    entryScript = [['livro', 'casa']]
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-casa', 'new-mar'])
+  })
+
+  it('logs no deck when writing up the picked words fails', async () => {
+    script = [['casa', 'sol']]
+    const { daily, logged, usage } = setup()
+    entryScript = [new Error('upstream down')]
+
+    await expect(daily()).rejects.toThrow('upstream down')
+    expect(logged).toHaveLength(0)
+    expect(usage.map((u) => u.success)).toEqual([true, false])
   })
 
   it('drops words the user already has and asks once more, naming the rejected lemmas', async () => {
@@ -158,10 +213,9 @@ describe('generateForUser', () => {
     const { daily } = setup()
     const result = await daily()
 
-    expect(prompts).toHaveLength(2)
-    expect(prompts[0]!.user).toContain('Avoid these lemmas: livro')
-    expect(prompts[1]!.user).toContain('Produce exactly 1 ')
-    expect(prompts[1]!.user).toContain('Avoid these lemmas: livro')
+    expect(listRequests()).toHaveLength(2)
+    expect(listRequests()[0]!.user).toContain('Avoid these lemmas: livro\n')
+    expect(listRequests()[1]!.user).toContain('Avoid these lemmas: livro, casa\n')
     expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
   })
 
@@ -175,7 +229,7 @@ describe('generateForUser', () => {
         where: { id: { in: ['learned'] }, languageCode: 'pt' },
         select: { lemma: true },
         orderBy: { createdAt: 'desc' },
-        take: MAX_KNOWN_AVOID_LEMMAS,
+        take: MAX_LEARNED_WORDS_TO_AVOID,
       }),
     )
   })
@@ -258,7 +312,7 @@ describe('generateForUser', () => {
       const { daily } = setup([], [], OLD_LOG)
       const result = await daily({ replace: true })
 
-      expect(prompts).toHaveLength(1)
+      expect(listRequests()).toHaveLength(1)
       expect(result.createdNew).toBe(2)
     })
 
@@ -277,7 +331,7 @@ describe('generateForUser', () => {
     const { daily } = setup()
     const result = await daily()
 
-    expect(prompts).toHaveLength(2)
+    expect(listRequests()).toHaveLength(2)
     expect(result.cardIds).toEqual(['new-casa'])
   })
 
@@ -287,7 +341,22 @@ describe('generateForUser', () => {
     const result = await daily()
 
     expect(result.cardIds).toEqual(['new-casa'])
-    expect(usage.map((u) => u.success)).toEqual([true, false])
+    expect(usage.map((u) => u.success)).toEqual([true, true, false])
+  })
+
+  it('reports only a few of the rejected lemmas, but remembers them all', async () => {
+    const owned = Array.from({ length: MAX_LEARNED_WORDS_SHOWN + 4 }, (_, i) => `owned-${i}`)
+    for (const lemma of owned) EXISTING[lemma] = 'learned'
+    script = [owned, []]
+    const { daily, redis } = setup()
+
+    const err = await daily().catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(NoNewWordsError)
+    expect((err as InstanceType<typeof NoNewWordsError>).rejectedLemmas).toEqual(
+      owned.slice(0, MAX_LEARNED_WORDS_SHOWN),
+    )
+    expect(redis.sadd).toHaveBeenCalledWith('gen:rejected-lemmas:u1', ...owned)
+    for (const lemma of owned) delete EXISTING[lemma]
   })
 
   it('reports the rejected lemmas when the deck still comes up short', async () => {
@@ -359,6 +428,23 @@ describe('generateForUser', () => {
   })
 })
 
+describe('an LLM that ignores the avoid list', () => {
+  beforeEach(() => {
+    favourites = ['livro', 'bom', 'casa', 'sol', 'mar']
+  })
+  afterEach(() => {
+    favourites = null
+  })
+
+  it('still fills the deck when its first suggestions are all words the user has', async () => {
+    const { daily, prisma } = setup([], [], OLD_LOG)
+    const result = await daily({ replace: true })
+
+    expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('candidate pool', () => {
   beforeEach(() => {
     script = []
@@ -404,7 +490,8 @@ describe('generateAdditionalForUser', () => {
     } as never)
     const result = await additional(1)
 
-    expect(prompts).toHaveLength(1)
+    expect(listRequests()).toHaveLength(1)
+    expect(entryRequests()).toHaveLength(1)
     expect(result.cardIds).toEqual(['new-casa'])
   })
 
@@ -563,10 +650,16 @@ describe('how much room the LLM gets to answer in', () => {
   })
 
   const requestFor = async (count: number) => {
-    script = [['casa']]
+    script = [Array.from({ length: count }, (_, i) => `word-${i}`)]
     await setup([], [], { id: 'log1', cardIds: ['today'], provider: 'GOOGLE' }).additional(count)
-    return prompts[0] as { maxTokens?: number; timeoutMs?: number }
+    return entryRequests()[0] as { maxTokens?: number; timeoutMs?: number }
   }
+
+  it('names several candidates per word when many are needed', async () => {
+    await requestFor(30)
+
+    expect(listRequests()[0]!.user).toContain('List exactly 90 ')
+  })
 
   it('grows with the number of words asked for', async () => {
     const few = await requestFor(1)
