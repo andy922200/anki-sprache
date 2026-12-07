@@ -28,7 +28,7 @@ async function setup() {
     userCardState: { findUnique: vi.fn(async () => null) },
     $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
   }
-  const redis = { keys: vi.fn(async () => []), del: vi.fn() }
+  const redis = { incr: vi.fn() }
 
   const app = Fastify()
   app.setValidatorCompiler(validatorCompiler)

@@ -13,6 +13,7 @@ import {
   MAX_LEARNED_WORDS_SHOWN,
   MIN_CANDIDATE_WORDS,
 } from '@/config/limits.config.js'
+import { invalidateDueCards } from '@/shared/cache/dueCards.js'
 import { pruneExamples } from '@/shared/audio/pruneExamples.js'
 import { acquireLock } from '@/shared/lock/redisLock.js'
 import { extractJson } from '@/shared/llm/json.js'
@@ -317,8 +318,7 @@ export async function generateForUser(
     })
 
     // Invalidate due-card cache
-    const cacheKeys = await redis.keys(`cards:due:${userId}:*`)
-    if (cacheKeys.length) await redis.del(...cacheKeys)
+    await invalidateDueCards(redis, userId)
 
     return {
       cardIds: finalCardIds,
@@ -453,8 +453,7 @@ export async function generateAdditionalForUser(
       })
     })
 
-    const cacheKeys = await redis.keys(`cards:due:${userId}:*`)
-    if (cacheKeys.length) await redis.del(...cacheKeys)
+    await invalidateDueCards(redis, userId)
 
     return {
       cardIds: addedCardIds,

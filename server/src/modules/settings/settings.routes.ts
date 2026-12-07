@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { MAX_DAILY_NEW_COUNT, MAX_DUE_CARDS } from '@/config/limits.config.js'
 import type { UserSettings } from '@/generated/prisma/client.js'
+import { invalidateDueCards } from '@/shared/cache/dueCards.js'
 import {
   cefrSchema,
   llmProviderSchema,
@@ -71,16 +72,11 @@ export const settingsRoutes: FastifyPluginAsyncZod = async (app) => {
         where: { userId },
         data,
       })
-      // Invalidate per-user card caches when the language pair or due cap changes — both
-      // `/cards/due` keys and any other cards:* entries we've scoped by user.
       const dueCacheStale =
         (req.body.targetLanguageCode && req.body.targetLanguageCode !== prev.targetLanguageCode) ||
         (req.body.nativeLanguageCode && req.body.nativeLanguageCode !== prev.nativeLanguageCode) ||
         (req.body.maxDueCards !== undefined && req.body.maxDueCards !== prev.maxDueCards)
-      if (dueCacheStale) {
-        const keys = await app.redis.keys(`cards:due:${userId}:*`)
-        if (keys.length) await app.redis.del(...keys)
-      }
+      if (dueCacheStale) await invalidateDueCards(app.redis, userId)
       return toDto(s)
     },
   )

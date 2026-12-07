@@ -2,6 +2,7 @@ import { MAX_REVIEW_DURATION_MS } from '@/config/limits.config.js'
 import { RATE_LIMITS } from '@/config/rate-limit.config.js'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
+import { invalidateDueCards } from '@/shared/cache/dueCards.js'
 import { scheduleReview } from '@/shared/fsrs/scheduler.js'
 import { fsrsRatingSchema, fsrsStateSchema, reviewModeSchema } from '@/shared/schemas/enums.js'
 
@@ -95,10 +96,7 @@ export const reviewsRoutes: FastifyPluginAsyncZod = async (app) => {
         return state
       })
 
-      // invalidate due-card cache
-      const pattern = `cards:due:${userId}:*`
-      const keys = await app.redis.keys(pattern)
-      if (keys.length) await app.redis.del(...keys)
+      await invalidateDueCards(app.redis, userId)
 
       const nextDueInMinutes = Math.max(0, Math.round((saved.due.getTime() - Date.now()) / 60000))
 

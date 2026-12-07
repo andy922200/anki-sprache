@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { RATE_LIMITS } from '@/config/rate-limit.config.js'
 import type { CEFR as CefrLevel, Prisma } from '@/generated/prisma/client.js'
 import { ensureCardExamples } from './cards.service.js'
+import { dueCardsCacheKey } from '@/shared/cache/dueCards.js'
 import { genderArticle } from '@/shared/languages/articles.js'
 import { generationDateFor, localDayRange } from '@/shared/time/localDay.js'
 import {
@@ -168,7 +169,8 @@ export const cardsRoutes: FastifyPluginAsyncZod = async (app) => {
       })
       const native = userSettings.nativeLanguageCode
       const target = userSettings.targetLanguageCode
-      const cacheKey = `cards:due:${userId}:${target}:${userSettings.cefrLevel}:${native}:${userSettings.maxDueCards}`
+      const variant = `${target}:${userSettings.cefrLevel}:${native}:${userSettings.maxDueCards}`
+      const cacheKey = await dueCardsCacheKey(app.redis, userId, variant)
       const cached = await app.redis.get(cacheKey)
       if (cached) {
         reply.header('X-Cache', 'HIT')

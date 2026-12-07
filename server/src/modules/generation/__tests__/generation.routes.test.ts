@@ -47,7 +47,6 @@ async function setup(opts: {
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   }
   const redis = {
-    keys: vi.fn(async () => []),
     get: vi.fn(async (_key: string): Promise<string | null> => null),
     set: vi.fn(async () => 'OK'),
     del: vi.fn(),

@@ -36,7 +36,7 @@
   - 單字音檔唸的是「冠詞 + 單字」（如 `die Stadt`、`a palavra`），冠詞來自 `shared/languages/articles.ts` 的 `genderArticle()`，與卡片 DTO 的 `article` 是同一份。
   - 例句會被 LLM 重新生成，其音檔不會去重；刪音檔或換語言時用 [setup-and-commands.md](./setup-and-commands.md) 的維護腳本清孤兒。
   - 本機 dev 與正式環境用不同 R2 bucket（設在各自的 `.env`），避免 dev 播放產生的例句音檔污染正式桶。
-- **快取**：`/cards/due` 有 60 秒 Redis 快取、`/cards/:id` 用 ETag；`POST /reviews` 成功後必須走既有的 invalidation（key 樣板 `cards:due:<userId>:*`）。
+- **快取**：`/cards/due` 有 60 秒 Redis 快取、`/cards/:id` 用 ETag；任何會改變到期清單的寫入（`POST /reviews`、生成、補例句、改語言或待複習上限）成功後，要呼叫 `shared/cache/dueCards.ts` 的 `invalidateDueCards()`：它只把該使用者的版本號加一，舊快取靠 TTL 過期，不要用 `redis.keys` 找出來刪。讀寫快取的 key 一律用 `dueCardsCacheKey()`，且要在查資料庫**之前**取得。
 
 ## 啟用與新增語言
 

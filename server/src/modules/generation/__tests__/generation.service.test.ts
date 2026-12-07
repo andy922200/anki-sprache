@@ -129,7 +129,7 @@ function setup(
     set: vi.fn(async () => 'OK'),
     eval: vi.fn(async () => 1),
     del: vi.fn(),
-    keys: vi.fn(async () => []),
+    incr: vi.fn(),
     smembers: vi.fn(async () => recentlyRejected),
     sadd: vi.fn(),
     expire: vi.fn(),
@@ -324,6 +324,22 @@ describe('generateForUser', () => {
       expect(prompts).toHaveLength(0)
       expect(prisma.$transaction).not.toHaveBeenCalled()
     })
+  })
+
+  it('drops the cached due list once a new deck is written', async () => {
+    script = [['casa', 'sol']]
+    const { daily, redis } = setup()
+    await daily()
+
+    expect(redis.incr).toHaveBeenCalledWith('cards:due-version:u1')
+  })
+
+  it('drops the cached due list once more words are added', async () => {
+    script = [['casa', 'sol']]
+    const { additional, redis } = setup([], [], OLD_LOG)
+    await additional(2)
+
+    expect(redis.incr).toHaveBeenCalledWith('cards:due-version:u1')
   })
 
   it('makes at most one follow-up request and settles for a smaller deck', async () => {

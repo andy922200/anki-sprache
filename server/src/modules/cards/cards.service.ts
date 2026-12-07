@@ -1,6 +1,7 @@
 import type { Redis } from 'ioredis'
 import { EXAMPLES_PER_LEVEL_TARGET } from '@/config/limits.config.js'
 import type { CEFR, PrismaClient } from '@/generated/prisma/client.js'
+import { invalidateDueCards } from '@/shared/cache/dueCards.js'
 import { pruneExamples } from '@/shared/audio/pruneExamples.js'
 import { LlmRequestError, toLlmRequestError } from '@/shared/llm/errors.js'
 import { acquireLock } from '@/shared/lock/redisLock.js'
@@ -225,8 +226,7 @@ export async function ensureCardExamples(
 
     await logUsage({ promptTokens: res.promptTokens, completionTokens: res.completionTokens })
 
-    const cacheKeys = await redis.keys(`cards:due:${userId}:*`)
-    if (cacheKeys.length) await redis.del(...cacheKeys)
+    await invalidateDueCards(redis, userId)
   } finally {
     await lock.release()
   }
