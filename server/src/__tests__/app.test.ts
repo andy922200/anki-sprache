@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { buildApp } from '@/app.js'
+import packageJson from '../../package.json' with { type: 'json' }
 
 const mode = vi.hoisted(() => ({ isProd: false }))
 
@@ -149,6 +150,12 @@ describe('API docs', () => {
     expect(paths['/generate/today'].post.parameters).toEqual([
       expect.objectContaining({ in: 'query', name: 'force', schema: { type: 'string' } }),
     ])
+  })
+
+  it('reports the package version, which each release bumps', async () => {
+    const { info } = (await app.inject({ url: '/docs/json' })).json<{ info: { version: string } }>()
+
+    expect(info.version).toBe(packageJson.version)
   })
 
   it('serves the OpenAPI document as YAML too', async () => {

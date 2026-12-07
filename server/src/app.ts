@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import Fastify, { type FastifyInstance } from 'fastify'
 import cors from '@fastify/cors'
 import helmet from '@fastify/helmet'
@@ -12,6 +13,7 @@ import {
   validatorCompiler,
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod'
+import { z } from 'zod'
 
 import { env, isDev, isProd } from '@/config/env.config.js'
 import { RATE_LIMITS } from '@/config/rate-limit.config.js'
@@ -30,6 +32,11 @@ import { audioRoutes } from '@/modules/audio/audio.routes.js'
 import { cardsRoutes } from '@/modules/cards/cards.routes.js'
 import { reviewsRoutes } from '@/modules/reviews/reviews.routes.js'
 import { generationRoutes } from '@/modules/generation/generation.routes.js'
+
+// Read at run time: package.json sits above `rootDir`, one level up from both src/ and dist/.
+const { version } = z
+  .object({ version: z.string() })
+  .parse(createRequire(import.meta.url)('../package.json'))
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
@@ -82,7 +89,7 @@ export async function buildApp(): Promise<FastifyInstance> {
     await app.register(swagger, {
       transform: jsonSchemaTransform,
       openapi: {
-        info: { title: 'Anki-Sprache API', version: '0.1.0' },
+        info: { title: 'Anki-Sprache API', version },
         servers: [{ url: `http://localhost:${env.PORT}` }],
         components: {
           securitySchemes: {
