@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { RATE_LIMITS } from '@/config/rate-limit.config.js'
@@ -216,13 +217,15 @@ export const cardsRoutes: FastifyPluginAsyncZod = async (app) => {
         where: { userId_cardId: { userId, cardId: card.id } },
       })
 
-      const etag = `"${card.updatedAt.getTime()}-${state?.updatedAt.getTime() ?? 0}-${userSettings.cefrLevel}-${native}"`
+      // Hashed from the body: examples, translations and audio change without touching the card row.
+      const dto = toCardDto(card, state)
+      const etag = `"${createHash('sha1').update(JSON.stringify(dto)).digest('base64url')}"`
       if (req.headers['if-none-match'] === etag) {
         return reply.code(304).send(null)
       }
       reply.header('etag', etag)
 
-      return toCardDto(card, state)
+      return dto
     },
   )
 
