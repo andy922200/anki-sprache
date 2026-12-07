@@ -131,6 +131,8 @@ Access Token 只存在記憶體、Refresh Token 僅存 httpOnly cookie，使用�
 
 推到 `master` 且動到後端相關檔案時，[`deploy.yml`](./.github/workflows/deploy.yml) 會先跑後端的型別檢查、lint 與測試，全部通過才把 `server`、`worker` 映像 build 後推到 GHCR，再經 Cloudflare Tunnel SSH 進 VM 執行 `docker compose pull && up -d`，最後打 `/health` 確認。每次佈署前會先把 `deploy/compose.yml` 與 `deploy/backup.sh` 複製到 VM 的 `~/deploy/`（覆蓋原檔），所以兩者都以 repo 為準；`.env`、`app.env`、`backup.env` 不同步，維持只存在 VM。接著執行 `backup.sh` 備份資料庫，**備份失敗就停在這裡，不會換版本**（換版本時 `server` 會跑 migration，沒有備份就沒有回滾點）。VM 上不需要 clone 原始碼。
 
+前端另由 [`app-check.yml`](./.github/workflows/app-check.yml) 檢查（lint、格式、測試、型別與 build），在 PR 與推到 `master` 且動到前端相關檔案時執行。Cloudflare Pages 自行從 Git 建置，不會等它的結果，請在合併 PR 前確認為綠燈。
+
 一次性設定：
 
 1. GHCR 第一次推送後，到 GitHub 的 Packages 把 `anki-server`、`anki-worker` 設為 Public（映像不含任何 secret），VM 才能免登入 `pull`。
