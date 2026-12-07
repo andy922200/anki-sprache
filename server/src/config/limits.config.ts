@@ -22,14 +22,27 @@ export const SENTENCE_MAX_LENGTH = 300
 /** Times per day a user may ask to fill a deck that came up short of its target. */
 export const MAX_DAILY_TOP_UPS = 3
 
-/** Rejected lemmas remembered per user, and how many are handed to the LLM as "avoid". */
-export const MAX_AVOID_LEMMAS = 30
+/**
+ * Both go into the "avoid these words" line of the candidate request. This one: words turned
+ * down in the last day because the user already had them.
+ */
+export const MAX_REJECTED_WORDS_TO_AVOID = 30
+
+/** Words the user has learned (newest first). Capped to keep the prompt small. */
+export const MAX_LEARNED_WORDS_TO_AVOID = 200
 
 /**
- * Words the user already has (newest first) that are handed to the LLM as "avoid", so it
- * stops suggesting the basics again. Capped to keep the prompt small.
+ * A new deck is filled in two steps: the LLM first suggests candidate words, then writes up the
+ * ones the user doesn't have yet. This is the fewest candidates asked for, because it often
+ * opens with words the user has already learned.
  */
-export const MAX_KNOWN_AVOID_LEMMAS = 200
+export const MIN_CANDIDATE_WORDS = 30
+
+/** When many words are needed, candidates asked for per word: 20 new words → 60 candidates. */
+export const CANDIDATE_WORDS_PER_NEW_WORD = 3
+
+/** Already-learned words listed in the page's "try again?" dialog when a deck comes up short. */
+export const MAX_LEARNED_WORDS_SHOWN = 8
 
 /** Consecutive short decks after which the UI suggests raising the CEFR level. */
 export const SHORT_STREAK_HINT_THRESHOLD = 3
