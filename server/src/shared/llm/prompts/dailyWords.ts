@@ -110,6 +110,12 @@ const baseFields = {
     .max(EXAMPLES_PER_LEVEL_MAX),
 }
 
+// "die Stadt" → "Stadt" for nouns, keeping the article so the gender can be read off it.
+function splitNounArticle(lemma: string, pos: string | null | undefined, conv: LemmaConvention) {
+  const m = pos === 'NOUN' ? conv.articlePattern?.exec(lemma) : null
+  return m ? { article: m[1]!, noun: m[2]!.trim() } : null
+}
+
 export function buildWordItemSchema(targetLanguageCode: string) {
   const conv = getConvention(targetLanguageCode)
 
@@ -119,20 +125,15 @@ export function buildWordItemSchema(targetLanguageCode: string) {
   // and normalizes IPA to /…/ so DB never sees mixed conventions.
   return z.object(baseFields).transform((item) => {
     const ipa = normalizeIpa(item.ipa)
-    if (item.pos !== 'NOUN' || !conv.articlePattern) {
+    const split = splitNounArticle(item.lemma, item.pos, conv)
+    if (!split) {
       return { ...item, ipa }
     }
-    const m = conv.articlePattern.exec(item.lemma)
-    if (!m) {
-      return { ...item, ipa }
-    }
-    const stripped = m[2]!.trim()
-    const article = m[1]!
-    const inferredGender = conv.toGender ? conv.toGender(article) : null
+    const inferredGender = conv.toGender ? conv.toGender(split.article) : null
     return {
       ...item,
       ipa,
-      lemma: stripped,
+      lemma: split.noun,
       gender: item.gender ?? inferredGender ?? null,
     }
   })
@@ -143,6 +144,28 @@ export function buildWordResponseSchema(targetLanguageCode: string) {
 }
 
 export type WordItem = z.infer<ReturnType<typeof buildWordItemSchema>>
+
+const candidateSchema = z.object({
+  lemma: baseFields.lemma,
+  pos: baseFields.pos,
+})
+
+export type CandidateWord = z.infer<typeof candidateSchema>
+
+export function buildCandidateResponseSchema(targetLanguageCode: string) {
+  const conv = getConvention(targetLanguageCode)
+  // One odd entry in a long list is dropped rather than failing the whole request.
+  const entry = candidateSchema
+    .transform((word) => ({
+      ...word,
+      lemma: splitNounArticle(word.lemma, word.pos, conv)?.noun ?? word.lemma,
+    }))
+    .nullable()
+    .catch(null)
+  return z.object({
+    words: z.array(entry).transform((words) => words.filter((w) => w !== null)),
+  })
+}
 
 // A word with its two example sentences and their translations is about 130-180 Claude tokens
 // (more for CJK and IPA), so this leaves headroom. Only tokens actually written are billed.
@@ -159,32 +182,62 @@ export function dailyWordsBudget(count: number) {
   }
 }
 
-export function buildDailyWordsPrompt(params: {
-  targetLanguageCode: string
+interface PromptContext {
   targetLanguageName: string
   nativeLanguageName: string
   cefr: string
-  count: number
-  excludeLemmas: string[]
-}) {
+}
+
+const POS_CHOICES = partOfSpeechSchema.options.join('|')
+
+function systemPrompt(params: PromptContext) {
+  return `You are a vocabulary curator for a language learner.
+Target language: ${params.targetLanguageName}. Native language (for translations): ${params.nativeLanguageName}.
+CEFR level: ${params.cefr}. Select words suited to this level — common, useful, level-appropriate.`
+}
+
+/** First request: just the words, cheap enough to ask for many and drop those the user has. */
+export function buildCandidateWordsPrompt(
+  params: PromptContext & { count: number; excludeLemmas: string[] },
+) {
   const exclude = params.excludeLemmas
+
+  const user = `List exactly ${params.count} ${params.targetLanguageName} lemmas suitable for CEFR ${params.cefr}.
+Spread them over many different everyday topics.
+
+Return a JSON object with shape:
+{ "words": [ { "lemma": "string (dictionary form)", "pos": "${POS_CHOICES}" } ] }
+
+Rules:
+- Lemma is the dictionary form; do not prefix with articles or particles
+- Lowercase unless orthography requires otherwise
+- Avoid these lemmas: ${exclude.length ? exclude.join(', ') : '(none)'}
+- Return ONLY the JSON object, no prose, no code fences.`
+
+  return { system: systemPrompt(params), user }
+}
+
+/** Second request: the full entries for the words that were picked. */
+export function buildDailyWordsPrompt(
+  params: PromptContext & { targetLanguageCode: string; words: CandidateWord[] },
+) {
   const conv = getConvention(params.targetLanguageCode)
   const articleRule = conv.promptRule
     ? `- ${conv.promptRule}`
     : '- Lemma is the dictionary form; do not prefix with articles or particles.'
+  const wordList = params.words
+    .map((w) => (w.pos ? `- ${w.lemma} (${w.pos})` : `- ${w.lemma}`))
+    .join('\n')
 
-  const system = `You are a vocabulary curator for a language learner.
-Target language: ${params.targetLanguageName}. Native language (for translations): ${params.nativeLanguageName}.
-CEFR level: ${params.cefr}. Select words suited to this level — common, useful, level-appropriate.`
-
-  const user = `Produce exactly ${params.count} ${params.targetLanguageName} lemmas suitable for CEFR ${params.cefr}.
+  const user = `Write vocabulary entries for exactly these ${params.targetLanguageName} lemmas, keeping each lemma and part of speech as listed:
+${wordList}
 
 Return a JSON object with shape:
 {
   "words": [
     {
       "lemma": "string (dictionary form, NO article — see rules)",
-      "pos": "NOUN|VERB|ADJECTIVE|ADVERB|PRONOUN|PREPOSITION|CONJUNCTION|ARTICLE|INTERJECTION|NUMERAL",
+      "pos": "${POS_CHOICES}",
       "gender": "MASCULINE|FEMININE|NEUTER|null (see rules — required for nouns in gendered languages, null otherwise)",
       "ipa": "string in /.../ form (phonemic), or null",
       "translation": "translation into ${params.nativeLanguageName}",
@@ -200,8 +253,7 @@ Rules:
 - IPA: phonemic notation wrapped in /.../, e.g. /ʃtat/, /fɛɐ̯ˈɡaŋənhaɪ̯t/. Never use [...] (phonetic).
 ${articleRule}
 - Non-noun lemmas: lowercase unless orthography requires otherwise
-- Avoid these lemmas: ${exclude.length ? exclude.join(', ') : '(none)'}
 - Return ONLY the JSON object, no prose, no code fences.`
 
-  return { system, user }
+  return { system: systemPrompt(params), user }
 }

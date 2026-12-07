@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { LLM_REQUEST_TIMEOUT_MS } from '../../limits.js'
 import {
+  buildCandidateResponseSchema,
+  buildCandidateWordsPrompt,
   buildDailyWordsPrompt,
   buildWordItemSchema,
   dailyWordsBudget,
@@ -221,8 +223,7 @@ describe('buildDailyWordsPrompt', () => {
       targetLanguageName: code,
       nativeLanguageName: 'English',
       cefr: 'A1',
-      count: 3,
-      excludeLemmas: [],
+      words: [{ lemma: 'x', pos: 'NOUN' }],
     }).user
 
   it.each([
@@ -246,6 +247,58 @@ describe('buildDailyWordsPrompt', () => {
 
   it('keeps the generic rule for a language without a convention', () => {
     expect(prompt('ja')).toContain('do not prefix with articles or particles')
+  })
+})
+
+describe('the two requests', () => {
+  const context = {
+    targetLanguageName: 'Portuguese',
+    nativeLanguageName: 'English',
+    cefr: 'A1',
+  }
+
+  it('asks for candidates by number, naming what to avoid and no example sentences', () => {
+    const { user } = buildCandidateWordsPrompt({
+      ...context,
+      count: 30,
+      excludeLemmas: ['gato', 'livro'],
+    })
+
+    expect(user).toContain('List exactly 30 Portuguese lemmas')
+    expect(user).toContain('Avoid these lemmas: gato, livro\n')
+    expect(user).not.toContain('sentences')
+  })
+
+  it('names the picked words when asking for their entries', () => {
+    const { user } = buildDailyWordsPrompt({
+      ...context,
+      targetLanguageCode: 'pt',
+      words: [{ lemma: 'casa', pos: 'NOUN' }, { lemma: 'oi' }],
+    })
+
+    expect(user).toContain('- casa (NOUN)\n- oi\n')
+  })
+})
+
+describe('buildCandidateResponseSchema', () => {
+  const parse = (code: string, words: unknown[]) =>
+    buildCandidateResponseSchema(code).parse({ words }).words
+
+  it('strips noun articles, so a candidate is compared with the stored lemma', () => {
+    expect(parse('pt', [{ lemma: 'o gato', pos: 'NOUN' }])).toEqual([
+      { lemma: 'gato', pos: 'NOUN' },
+    ])
+  })
+
+  it('drops an unusable entry and keeps the rest', () => {
+    const words = parse('pt', [
+      { lemma: 'este', pos: 'DETERMINER' },
+      { lemma: '', pos: 'NOUN' },
+      'casa',
+      { lemma: 'mar', pos: 'NOUN' },
+    ])
+
+    expect(words).toEqual([{ lemma: 'mar', pos: 'NOUN' }])
   })
 })
 

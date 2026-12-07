@@ -1,0 +1,42 @@
+name: app-check
+
+# 前端的檢查。Cloudflare Pages 自己從 Git 建置，不會等這裡的結果，所以要在 PR 合併前看；
+# 推到 master 再跑一次，讓直接推送的壞版本也亮紅燈。與 deploy.yml 互不依賴。
+on:
+  pull_request:
+    paths: &paths
+      - app/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .nvmrc
+      - .prettierrc
+      - .editorconfig
+      - .github/workflows/app-check.yml
+  push:
+    branches: [master]
+    paths: *paths
+
+concurrency:
+  group: app-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter ./app...
+      - run: pnpm --filter ./app lint
+      - run: pnpm --filter ./app format:check
+      - run: pnpm --filter ./app test
+      # build 內含 vue-tsc 型別檢查
+      - run: pnpm --filter ./app build

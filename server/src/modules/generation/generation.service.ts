@@ -1,19 +1,33 @@
 import type { Redis } from 'ioredis'
+import type { z } from 'zod'
 import type {
   LlmProvider,
   Prisma,
   PrismaClient,
   VocabularyCard,
 } from '@/generated/prisma/client.js'
-import { MAX_AVOID_LEMMAS, MAX_KNOWN_AVOID_LEMMAS } from '@/config/limits.config.js'
+import {
+  CANDIDATE_WORDS_PER_NEW_WORD,
+  MAX_REJECTED_WORDS_TO_AVOID,
+  MAX_LEARNED_WORDS_TO_AVOID,
+  MAX_LEARNED_WORDS_SHOWN,
+  MIN_CANDIDATE_WORDS,
+} from '@/config/limits.config.js'
 import { pruneExamples } from '@/shared/audio/pruneExamples.js'
 import { acquireLock } from '@/shared/lock/redisLock.js'
 import { extractJson } from '@/shared/llm/json.js'
-import { getAdapterForUser, type LlmAdapter } from '@/shared/llm/llmClient.js'
 import {
+  getAdapterForUser,
+  type LlmAdapter,
+  type LlmCompletionInput,
+} from '@/shared/llm/llmClient.js'
+import {
+  buildCandidateResponseSchema,
+  buildCandidateWordsPrompt,
   buildDailyWordsPrompt,
   dailyWordsBudget,
   buildWordResponseSchema,
+  type CandidateWord,
   type WordItem,
 } from '@/shared/llm/prompts/dailyWords.js'
 import { generationDateFor, localHourFor } from '@/shared/time/localDay.js'
@@ -59,7 +73,7 @@ export const shortStreakKey = (userId: string) => `gen:short-streak:${userId}`
 
 /** Lemmas turned down recently, so a fresh request doesn't pay to hear them again. */
 async function recentRejectedLemmas(redis: Redis, userId: string): Promise<string[]> {
-  return (await redis.smembers(rejectedLemmasKey(userId))).slice(0, MAX_AVOID_LEMMAS)
+  return (await redis.smembers(rejectedLemmasKey(userId))).slice(0, MAX_REJECTED_WORDS_TO_AVOID)
 }
 
 async function rememberRejectedLemmas(redis: Redis, userId: string, lemmas: string[]) {
@@ -261,9 +275,10 @@ export async function generateForUser(
         avoidLemmas: await recentRejectedLemmas(redis, userId),
       })
       await rememberRejectedLemmas(redis, userId, rejected)
+      const reported = rejected.slice(0, MAX_LEARNED_WORDS_SHOWN)
       // An empty log would make /generate/today answer "already-done" for the rest of the day.
-      if (selected.length === 0) throw new NoNewWordsError(rejected)
-      if (selected.length < settings.dailyNewCount) rejectedLemmas = rejected
+      if (selected.length === 0) throw new NoNewWordsError(reported)
+      if (selected.length < settings.dailyNewCount) rejectedLemmas = reported
     }
 
     // 3. Create UserCardState (NEW) + DailyGenerationLog atomically
@@ -413,8 +428,9 @@ export async function generateAdditionalForUser(
         avoidLemmas: await recentRejectedLemmas(redis, userId),
       })
       await rememberRejectedLemmas(redis, userId, rejected)
-      if (selected.length === 0) throw new NoNewWordsError(rejected)
-      if (selected.length < count) rejectedLemmas = rejected
+      const reported = rejected.slice(0, MAX_LEARNED_WORDS_SHOWN)
+      if (selected.length === 0) throw new NoNewWordsError(reported)
+      if (selected.length < count) rejectedLemmas = reported
     }
 
     const addedCardIds = selected.map((c) => c.id).filter((id) => !existingLog.cardIds.includes(id))
@@ -470,9 +486,10 @@ interface FillFromLlmInput {
 }
 
 /**
- * Tops `selected` up to `target` with LLM-suggested words. The prompt carries no
- * global word list; each suggestion is checked against the DB instead, and a single
- * follow-up request names the lemmas that were turned down. Returns every lemma turned down.
+ * Tops `selected` up to `target` with LLM-suggested words: the LLM first names many candidates,
+ * those the user has are dropped against the DB (it ignores the avoid list too often to be
+ * trusted with that), and only the picked ones are written up. If that still leaves the deck
+ * short, one more round runs. Returns every lemma turned down.
  */
 async function fillFromLlm(prisma: PrismaClient, input: FillFromLlmInput): Promise<string[]> {
   const { userId, settings, selected, target, skipCardIds } = input
@@ -483,47 +500,63 @@ async function fillFromLlm(prisma: PrismaClient, input: FillFromLlmInput): Promi
     settings.preferredLlmModel,
   )
 
-  // The LLM keeps coming back to the basics, so it is told which words the user has (or just
-  // dropped), not only the few it was last refused.
+  // Naming the words the user has (or just dropped) leaves fewer candidates wasted on them.
   let avoidLemmas = [...input.avoidLemmas]
   if (skipCardIds.size) {
     const owned = await prisma.vocabularyCard.findMany({
       where: { id: { in: [...skipCardIds] }, languageCode: settings.targetLanguageCode },
       select: { lemma: true },
       orderBy: { createdAt: 'desc' },
-      take: MAX_KNOWN_AVOID_LEMMAS,
+      take: MAX_LEARNED_WORDS_TO_AVOID,
     })
     avoidLemmas = [...new Set([...avoidLemmas, ...owned.map((c) => c.lemma)])]
   }
 
   const allRejected = new Set<string>()
+  const findCard = (word: CandidateWord) =>
+    prisma.vocabularyCard.findFirst({
+      where: {
+        languageCode: settings.targetLanguageCode,
+        lemma: word.lemma,
+        partOfSpeech: word.pos ?? null,
+      },
+    })
+  const isTaken = (card: VocabularyCard) =>
+    skipCardIds.has(card.id) || selected.some((c) => c.id === card.id)
+  const request = { userId, settings }
+
   for (const isFollowUp of [false, true]) {
     const needed = target - selected.length
     if (needed <= 0) break
 
+    const picked: CandidateWord[] = []
     let items: WordItem[]
     try {
-      items = await requestWords(prisma, adapter, { userId, settings, count: needed, avoidLemmas })
+      const candidates = await requestCandidates(prisma, adapter, {
+        ...request,
+        count: Math.max(MIN_CANDIDATE_WORDS, needed * CANDIDATE_WORDS_PER_NEW_WORD),
+        avoidLemmas,
+      })
+      for (const word of candidates) {
+        if (picked.length >= needed) break
+        if (picked.some((p) => p.lemma === word.lemma && p.pos === word.pos)) continue
+        const existing = await findCard(word)
+        if (existing && isTaken(existing)) allRejected.add(word.lemma)
+        else picked.push(word)
+      }
+      avoidLemmas = [...new Set([...avoidLemmas, ...allRejected, ...picked.map((w) => w.lemma)])]
+      if (!picked.length) continue
+      items = await requestEntries(prisma, adapter, { ...request, words: picked })
     } catch (err) {
       // A failed follow-up must not discard the cards the first round already secured.
       if (isFollowUp && selected.length > 0) break
       throw err
     }
 
-    const rejected: string[] = []
     for (const item of items) {
-      const existing = await prisma.vocabularyCard.findFirst({
-        where: {
-          languageCode: settings.targetLanguageCode,
-          lemma: item.lemma,
-          partOfSpeech: item.pos ?? null,
-        },
-      })
-      if (
-        existing &&
-        (skipCardIds.has(existing.id) || selected.some((c) => c.id === existing.id))
-      ) {
-        rejected.push(item.lemma)
+      // The LLM may not write up exactly what was picked, so each entry is checked again.
+      const existing = await findCard(item)
+      if (existing && isTaken(existing)) {
         allRejected.add(item.lemma)
         continue
       }
@@ -532,33 +565,62 @@ async function fillFromLlm(prisma: PrismaClient, input: FillFromLlmInput): Promi
           ? await backfillCard(prisma, settings, existing, item)
           : await createCard(prisma, settings, adapter.provider, item),
       )
-      if (selected.length >= target) return [...allRejected]
+      if (selected.length >= target) break
     }
-    avoidLemmas = [...new Set([...avoidLemmas, ...rejected])]
   }
   return [...allRejected]
 }
 
-async function requestWords(
-  prisma: PrismaClient,
-  adapter: LlmAdapter,
-  p: { userId: string; settings: SettingsWithLanguages; count: number; avoidLemmas: string[] },
-): Promise<WordItem[]> {
-  const { settings } = p
-  const prompt = buildDailyWordsPrompt({
+interface WordRequest {
+  userId: string
+  settings: SettingsWithLanguages
+}
+
+function promptContext(settings: SettingsWithLanguages) {
+  return {
     targetLanguageCode: settings.targetLanguageCode,
     targetLanguageName: settings.targetLanguage.name,
     nativeLanguageName: settings.nativeLanguage.name,
     cefr: settings.cefrLevel,
+  }
+}
+
+async function requestCandidates(
+  prisma: PrismaClient,
+  adapter: LlmAdapter,
+  p: WordRequest & { count: number; avoidLemmas: string[] },
+): Promise<CandidateWord[]> {
+  const prompt = buildCandidateWordsPrompt({
+    ...promptContext(p.settings),
     count: p.count,
     excludeLemmas: p.avoidLemmas,
   })
+  const schema = buildCandidateResponseSchema(p.settings.targetLanguageCode)
+  // The default reply cap holds the longest list asked for: 90 short entries.
+  return (await requestJson(prisma, adapter, { userId: p.userId, input: prompt, schema })).words
+}
+
+async function requestEntries(
+  prisma: PrismaClient,
+  adapter: LlmAdapter,
+  p: WordRequest & { words: CandidateWord[] },
+): Promise<WordItem[]> {
+  const prompt = buildDailyWordsPrompt({ ...promptContext(p.settings), words: p.words })
+  const input = { ...prompt, ...dailyWordsBudget(p.words.length) }
+  const schema = buildWordResponseSchema(p.settings.targetLanguageCode)
+  return (await requestJson(prisma, adapter, { userId: p.userId, input, schema })).words
+}
+
+/** One LLM request whose JSON reply must fit `schema`; its usage is logged either way. */
+async function requestJson<T>(
+  prisma: PrismaClient,
+  adapter: LlmAdapter,
+  p: { userId: string; input: LlmCompletionInput; schema: z.ZodType<T> },
+): Promise<T> {
   const startedAt = Date.now()
   try {
-    const res = await adapter.complete({ ...prompt, ...dailyWordsBudget(p.count) })
-    const parsed = buildWordResponseSchema(settings.targetLanguageCode).safeParse(
-      extractJson(res.content),
-    )
+    const res = await adapter.complete(p.input)
+    const parsed = p.schema.safeParse(extractJson(res.content))
     if (!parsed.success) throw new Error('LLM returned invalid JSON shape')
     await prisma.llmUsageLog.create({
       data: {
@@ -572,7 +634,7 @@ async function requestWords(
         success: true,
       },
     })
-    return parsed.data.words
+    return parsed.data
   } catch (err) {
     await prisma.llmUsageLog.create({
       data: {
