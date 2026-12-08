@@ -260,6 +260,7 @@ describe('the two requests', () => {
   it('asks for candidates by number, naming what to avoid and no example sentences', () => {
     const { user } = buildCandidateWordsPrompt({
       ...context,
+      targetLanguageCode: 'pt',
       count: 30,
       excludeLemmas: ['gato', 'livro'],
     })
@@ -267,6 +268,17 @@ describe('the two requests', () => {
     expect(user).toContain('List exactly 30 Portuguese lemmas')
     expect(user).toContain('Avoid these lemmas: gato, livro\n')
     expect(user).not.toContain('sentences')
+  })
+
+  it('asks for no articles, and one gender form where words have two', () => {
+    const ask = (targetLanguageCode: string) =>
+      buildCandidateWordsPrompt({ ...context, targetLanguageCode, count: 30, excludeLemmas: [] })
+        .user
+
+    expect(ask('pt')).toContain('- Do not list articles')
+    expect(ask('pt')).toContain('never "obrigada"')
+    expect(ask('de')).toContain('- Do not list articles')
+    expect(ask('de')).not.toContain('obrigada')
   })
 
   it('names the picked words when asking for their entries', () => {

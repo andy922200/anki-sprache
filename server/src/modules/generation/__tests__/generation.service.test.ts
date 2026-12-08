@@ -14,7 +14,7 @@ const prompts: { system: string; user: string }[] = []
 const complete = async (input: { system: string; user: string }) => {
   prompts.push(input)
   // A request either names the words to write up, or says how many to come up with.
-  const named = [...input.user.matchAll(/^- (\S+) \([A-Z]+\)$/gm)].map((m) => m[1]!)
+  const named = [...input.user.matchAll(/^- (\S+) \(([A-Z]+)\)$/gm)].map((m) => `${m[1]}:${m[2]}`)
   const howMany = Number(input.user.match(/(?:Produce|List) exactly (\d+)/)?.[1])
   const next = named.length
     ? (entryScript.shift() ?? named)
@@ -24,12 +24,16 @@ const complete = async (input: { system: string; user: string }) => {
   if (!next) throw new Error('unexpected LLM call')
   if (next instanceof Error) throw next
   if ('raw' in next) return { content: next.raw, promptTokens: 1, completionTokens: 1 }
-  const word = (lemma: string) => ({
-    lemma,
-    pos: 'ADJECTIVE',
-    translation: lemma,
-    sentences: [{ text: `${lemma} 1`, translation: `${lemma} 1` }],
-  })
+  // "casa" is an adjective unless a part of speech is given, as in "porta:NOUN".
+  const word = (spec: string) => {
+    const [lemma, pos = 'ADJECTIVE'] = spec.split(':')
+    return {
+      lemma,
+      pos,
+      translation: lemma,
+      sentences: [{ text: `${lemma} 1`, translation: `${lemma} 1` }],
+    }
+  }
   return {
     content: JSON.stringify({ words: next.map(word) }),
     promptTokens: 1,
@@ -532,6 +536,75 @@ describe('generateForUser', () => {
     expect(result.cardIds).toEqual(['new-casa'])
     expect(result.reusedExisting).toBe(0)
     expect(result.createdNew).toBe(1)
+  })
+})
+
+describe('candidate words not worth a card', () => {
+  beforeEach(() => {
+    script = []
+    EXISTING.obrigado = 'learned'
+    EXISTING.porto = 'learned'
+  })
+  afterEach(() => {
+    delete EXISTING.obrigado
+    delete EXISTING.porto
+  })
+
+  it('counts the other gender form of a word the user has as already learned', async () => {
+    script = [['obrigada:INTERJECTION', 'casa'], []]
+    const { daily } = setup()
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-casa'])
+    expect(result.rejectedLemmas).toEqual(['obrigada'])
+  })
+
+  it('looks for the other form among adjectives and interjections only', async () => {
+    script = [['obrigada', 'casa', 'sol']]
+    const { daily, prisma } = setup()
+    await daily()
+
+    expect(prisma.vocabularyCard.findFirst).toHaveBeenCalledWith({
+      where: {
+        languageCode: 'pt',
+        lemma: 'obrigado',
+        partOfSpeech: { in: ['ADJECTIVE', 'INTERJECTION'] },
+      },
+    })
+  })
+
+  it('writes up only one of two gender forms suggested together', async () => {
+    script = [['bonito', 'bonita', 'sol']]
+    const { daily } = setup()
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-bonito', 'new-sol'])
+  })
+
+  it('drops the other form when the LLM writes it up without being asked', async () => {
+    script = [['casa', 'sol'], ['mar']]
+    const { daily } = setup()
+    entryScript = [['obrigada', 'casa']]
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-casa', 'new-mar'])
+  })
+
+  it('keeps a noun that differs from a learned one only in its ending', async () => {
+    script = [['porta:NOUN', 'sol']]
+    const { daily } = setup()
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-porta', 'new-sol'])
+  })
+
+  it('skips articles, without reporting them as learned', async () => {
+    script = [['o:ARTICLE', 'um:ARTICLE', 'casa'], []]
+    const { daily } = setup()
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-casa'])
+    expect(result.rejectedLemmas).toEqual([])
   })
 })
 

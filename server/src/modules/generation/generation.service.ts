@@ -16,6 +16,10 @@ import {
 import { invalidateDueCards } from '@/shared/cache/dueCards.js'
 import { pruneExamples } from '@/shared/audio/pruneExamples.js'
 import { acquireLock } from '@/shared/lock/redisLock.js'
+import {
+  otherGenderForm,
+  PARTS_OF_SPEECH_WITH_GENDER_FORMS,
+} from '@/shared/languages/genderForms.js'
 import { extractJson } from '@/shared/llm/json.js'
 import {
   getAdapterForUser,
@@ -524,6 +528,21 @@ async function fillFromLlm(prisma: PrismaClient, input: FillFromLlmInput): Promi
     })
   const isTaken = (card: VocabularyCard) =>
     skipCardIds.has(card.id) || selected.some((c) => c.id === card.id)
+  const genderPairOf = (word: CandidateWord) =>
+    otherGenderForm(settings.targetLanguageCode, word.lemma, word.pos)
+  // Whether the user has this word in its other gender, e.g. "obrigado" when offered "obrigada".
+  const hasOtherForm = async (word: CandidateWord) => {
+    const lemma = genderPairOf(word)
+    if (!lemma) return false
+    const card = await prisma.vocabularyCard.findFirst({
+      where: {
+        languageCode: settings.targetLanguageCode,
+        lemma,
+        partOfSpeech: { in: PARTS_OF_SPEECH_WITH_GENDER_FORMS },
+      },
+    })
+    return card !== null && isTaken(card)
+  }
   const request = { userId, settings }
   const findOrCreateCard = async (item: WordItem) => {
     const existing = await findCard(item)
@@ -552,10 +571,14 @@ async function fillFromLlm(prisma: PrismaClient, input: FillFromLlmInput): Promi
       })
       for (const word of candidates) {
         if (picked.length >= needed) break
+        // An article alone is not worth a card.
+        if (word.pos === 'ARTICLE') continue
         if (picked.some((p) => p.lemma === word.lemma && p.pos === word.pos)) continue
+        if (picked.some((p) => genderPairOf(p) === word.lemma)) continue
         const existing = await findCard(word)
-        if (existing && isTaken(existing)) allRejected.add(word.lemma)
-        else picked.push(word)
+        if ((existing && isTaken(existing)) || (await hasOtherForm(word))) {
+          allRejected.add(word.lemma)
+        } else picked.push(word)
       }
       avoidLemmas = [...new Set([...avoidLemmas, ...allRejected, ...picked.map((w) => w.lemma)])]
       if (!picked.length) continue
@@ -568,6 +591,11 @@ async function fillFromLlm(prisma: PrismaClient, input: FillFromLlmInput): Promi
 
     for (const item of items) {
       // The LLM may not write up exactly what was picked, so each entry is checked again.
+      if (item.pos === 'ARTICLE') continue
+      if (await hasOtherForm(item)) {
+        allRejected.add(item.lemma)
+        continue
+      }
       const { card, isNew } = await findOrCreateCard(item)
       if (!isNew && isTaken(card)) {
         allRejected.add(item.lemma)

@@ -5,6 +5,7 @@ import {
   SENTENCE_MAX_LENGTH,
 } from '@/config/limits.config.js'
 import type { Gender } from '@/generated/prisma/enums.js'
+import { hasGenderForms } from '@/shared/languages/genderForms.js'
 import { LLM_REQUEST_TIMEOUT_MS } from '@/shared/llm/limits.js'
 import { genderSchema, partOfSpeechSchema } from '@/shared/schemas/enums.js'
 
@@ -198,9 +199,12 @@ CEFR level: ${params.cefr}. Select words suited to this level — common, useful
 
 /** First request: just the words, cheap enough to ask for many and drop those the user has. */
 export function buildCandidateWordsPrompt(
-  params: PromptContext & { count: number; excludeLemmas: string[] },
+  params: PromptContext & { targetLanguageCode: string; count: number; excludeLemmas: string[] },
 ) {
   const exclude = params.excludeLemmas
+  const genderFormRule = hasGenderForms(params.targetLanguageCode)
+    ? '\n- Adjectives and interjections: only the masculine form (e.g. "obrigado", never "obrigada")'
+    : ''
 
   const user = `List exactly ${params.count} ${params.targetLanguageName} lemmas suitable for CEFR ${params.cefr}.
 Spread them over many different everyday topics.
@@ -210,6 +214,7 @@ Return a JSON object with shape:
 
 Rules:
 - Lemma is the dictionary form; do not prefix with articles or particles
+- Do not list articles (words like "the" and "a")${genderFormRule}
 - Lowercase unless orthography requires otherwise
 - Avoid these lemmas: ${exclude.length ? exclude.join(', ') : '(none)'}
 - Return ONLY the JSON object, no prose, no code fences.`
