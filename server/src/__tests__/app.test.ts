@@ -210,6 +210,36 @@ describe('API docs authorization', () => {
   })
 })
 
+describe('anonymous requests', () => {
+  // A caller without a token learns that, and nothing about what the request should look like.
+  it('are turned away with 401 before their content is looked at', async () => {
+    const doc = (await app.inject({ url: '/docs/json' })).json<{
+      paths: Record<string, Record<string, { security?: unknown[] }>>
+    }>()
+    const protectedOperations = Object.entries(doc.paths)
+      .filter(([path]) => !path.startsWith('/test/'))
+      .flatMap(([path, methods]) =>
+        Object.entries(methods)
+          .filter(([, operation]) => operation.security?.length !== 0)
+          .map(([method]) => ({ method: method.toUpperCase(), path })),
+      )
+
+    expect(protectedOperations.length).toBeGreaterThan(10)
+    for (const { method, path } of protectedOperations) {
+      const res = await app.inject({
+        method: method as 'GET',
+        url: `${path.replace(/\{[^}]+\}/g, 'x')}?limit=not-a-number`,
+        headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
+        // Not even valid JSON, so a request that gets as far as parsing is told apart.
+        ...(method === 'GET' ? {} : { payload: '{' }),
+      })
+      expect(res.statusCode, `${method} ${path}`).toBe(401)
+      // The page has to be able to read the 401, or it never refreshes its token.
+      expect(res.headers['access-control-allow-origin']).toBe('http://localhost:5173')
+    }
+  })
+})
+
 describe('API docs in production', () => {
   it('are not served, while the API itself still is', async () => {
     mode.isProd = true

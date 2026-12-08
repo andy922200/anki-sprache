@@ -47,7 +47,7 @@ function isRepeatedReview(
 }
 
 export const reviewsRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook('preHandler', app.authenticate)
+  app.addHook('onRequest', app.authenticate)
 
   app.post(
     '/',

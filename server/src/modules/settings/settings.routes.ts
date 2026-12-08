@@ -35,7 +35,7 @@ const patchSettingsSchema = z.object({
 })
 
 export const settingsRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook('preHandler', app.authenticate)
+  app.addHook('onRequest', app.authenticate)
 
   app.get('/', { schema: { response: { 200: settingsDto } } }, async (req) => {
     const s = await app.prisma.userSettings.findUniqueOrThrow({
