@@ -1,17 +1,12 @@
-import { GoogleGenerativeAI } from '@google/generative-ai'
+import { GoogleGenAI } from '@google/genai'
 import type { LlmAdapter, LlmCompletionInput, LlmCompletionOutput } from '../llmClient.js'
 import { LLM_REQUEST_TIMEOUT_MS } from '../limits.js'
 import { retryable } from '../retry.js'
 
 export function createGoogleAdapter(apiKey: string, model = 'gemini-2.5-flash'): LlmAdapter {
-  const genAI = new GoogleGenerativeAI(apiKey)
-  const generativeModel = genAI.getGenerativeModel({
-    model,
-    generationConfig: {
-      temperature: 0.5,
-      responseMimeType: 'application/json',
-    },
-  })
+  // v1beta, not the SDK's default v1: users pick their own model and preview ones only exist there.
+  // No retryOptions: the SDK then sends each request once and `retryable` stays the only retry.
+  const ai = new GoogleGenAI({ apiKey, apiVersion: 'v1beta' })
 
   return {
     provider: 'GOOGLE',
@@ -19,17 +14,25 @@ export function createGoogleAdapter(apiKey: string, model = 'gemini-2.5-flash'):
     async complete(input: LlmCompletionInput): Promise<LlmCompletionOutput> {
       const res = await retryable(
         () =>
-          generativeModel.generateContent(
-            {
-              contents: [{ role: 'user', parts: [{ text: input.user }] }],
-              systemInstruction: { role: 'system', parts: [{ text: input.system }] },
+          ai.models.generateContent({
+            model,
+            contents: input.user,
+            config: {
+              systemInstruction: input.system,
+              temperature: 0.5,
+              responseMimeType: 'application/json',
+              httpOptions: { timeout: input.timeoutMs ?? LLM_REQUEST_TIMEOUT_MS },
             },
-            { timeout: input.timeoutMs ?? LLM_REQUEST_TIMEOUT_MS },
-          ),
+          }),
         { attempts: input.attempts },
       )
-      const content = res.response.text()
-      const usage = res.response.usageMetadata
+      const content = res.text
+      // A blocked prompt or reply is a successful HTTP response that just carries no text.
+      if (content === undefined) {
+        const reason = res.promptFeedback?.blockReason ?? res.candidates?.[0]?.finishReason
+        throw new Error(`Gemini returned no text (${reason ?? 'no candidates'})`)
+      }
+      const usage = res.usageMetadata
       return {
         content,
         promptTokens: usage?.promptTokenCount ?? 0,

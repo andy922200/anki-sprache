@@ -28,7 +28,7 @@
 | Monorepo | pnpm workspaces（`app/` + `server/`），pnpm 10.33.2 |
 | Frontend | Vue 3.5、TypeScript 6、Vite 8（Rolldown）、Tailwind CSS 4、Pinia 3、Vue Router 5、vue-i18n 11、Axios 1.21 |
 | Backend | Fastify 5.12、Prisma 7（Rust-free + driver adapter）、PostgreSQL 18、Redis 7、BullMQ 5、ts-fsrs 5.3、Zod 4、Pino 10、jsonwebtoken 9 |
-| LLM SDKs | `@anthropic-ai/sdk` 0.91、`openai` 6、`@google/generative-ai` 0.24（deprecated，待遷移至 `@google/genai`）、`google-auth-library` 10 |
+| LLM SDKs | `@anthropic-ai/sdk` 0.91、`openai` 6、`@google/genai` 3、`google-auth-library` 10 |
 | 音檔 | Google Cloud Text-to-Speech（REST）、Cloudflare R2（經 `@aws-sdk/client-s3`） |
 | 安全 | `@fastify/helmet`、`@fastify/cors` 11、`@fastify/rate-limit`、`@fastify/cookie`、AES-256-GCM |
 | 風格 / Lint | ESLint 10 + Prettier 3.8（前端）、Biome 2（後端）、EditorConfig |
@@ -90,5 +90,5 @@ anki-sprache/
 - **Zod 4** + **fastify-type-provider-zod 6**：`z.string().email()` / `z.string().url()` 已被替換為頂層 `z.email()` / `z.url()`；fastify 的驗證失敗用官方 guard 判別，見 [backend.md](./backend.md)「Fastify 後端」。
 - **Vite 8**：Rolldown 引擎，build 速度快且 chunk 切得更細。我們沒用 `import.meta.hot.accept`，升級沒碰到破壞性變更；CSS 預設 minifier 變成 Lightning CSS。
 - **ts-fsrs 5 → 6 路徑**：`Card.elapsed_days` 已 `@deprecated`，scheduler 中該 input 已改為即時計算。v6 發布時只要把 `scheduler.ts` 的 `elapsed_days` 那一行刪除即可。
-- **`@google/generative-ai` 已 deprecated**：官方繼任者為 `@google/genai`，2026-06-24 之後不會再有新版。`server/src/shared/llm/adapters/google.ts` 需另開任務切換 SDK。
+- **`@google/genai`**：預設打 `v1` 端點，`shared/llm/adapters/google.ts` 刻意固定 `v1beta`（使用者可自訂模型，preview 模型只在 `v1beta`）。不給 `retryOptions`，重試只走 `retryable()`。
 - **Tailwind CSS 4** 已 GA，不再是 beta。
