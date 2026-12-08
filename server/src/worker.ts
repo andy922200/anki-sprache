@@ -15,6 +15,7 @@ import {
   generateAdditionalForUser,
   noNewWordsKey,
   recordShortStreak,
+  scheduleDailyFanout,
   type GenerateForUserInput,
 } from './modules/generation/generation.service.js'
 import { deleteExpiredRefreshTokens } from './modules/auth/auth.service.js'
@@ -116,6 +117,13 @@ async function main() {
     { connection, concurrency: 4 },
   )
 
+  // Scheduled before its worker starts, so a left-over schedule is gone before it can run.
+  const fanoutQueue = new Queue(QUEUE_NAMES.dailyFanout, {
+    connection,
+    defaultJobOptions: JOB_DEFAULTS.dailyFanout,
+  })
+  await scheduleDailyFanout(fanoutQueue)
+
   const fanoutWorker = new Worker(
     QUEUE_NAMES.dailyFanout,
     async () => {
@@ -129,17 +137,6 @@ async function main() {
       return { enqueued }
     },
     { connection, concurrency: 1 },
-  )
-
-  // Register repeatable fanout job (runs every hour)
-  const fanoutQueue = new Queue(QUEUE_NAMES.dailyFanout, {
-    connection,
-    defaultJobOptions: JOB_DEFAULTS.dailyFanout,
-  })
-  await fanoutQueue.add(
-    'fanOutDaily',
-    {},
-    { repeat: { pattern: '0 * * * *' }, jobId: 'daily-fanout-cron' },
   )
 
   userGenerationWorker.on('failed', (job, err) => {

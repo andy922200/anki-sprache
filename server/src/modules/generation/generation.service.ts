@@ -127,6 +127,33 @@ export function isAutomaticRetryPending(job: {
   return job.data.automatic === true && job.attemptsMade + 1 < (job.opts.attempts ?? 1)
 }
 
+export interface FanoutScheduleQueue {
+  upsertJobScheduler(
+    key: string,
+    repeat: { pattern: string },
+    template: { name: string },
+  ): Promise<unknown>
+  getJobSchedulers(): Promise<{ key: string }[]>
+  removeJobScheduler(key: string): Promise<unknown>
+}
+
+const DAILY_FANOUT_SCHEDULE = 'daily-fanout'
+
+/**
+ * Registers the hourly fan-out and removes every other schedule on its queue: Redis keeps them
+ * across deploys, and a left-over one fans out a second time.
+ */
+export async function scheduleDailyFanout(queue: FanoutScheduleQueue): Promise<void> {
+  await queue.upsertJobScheduler(
+    DAILY_FANOUT_SCHEDULE,
+    { pattern: '0 * * * *' },
+    { name: 'fanOutDaily' },
+  )
+  for (const { key } of await queue.getJobSchedulers()) {
+    if (key !== DAILY_FANOUT_SCHEDULE) await queue.removeJobScheduler(key)
+  }
+}
+
 /** Queues today's deck for every user whose local time is in the fan-out hour. */
 export async function fanOutDailyGeneration(
   prisma: PrismaClient,
