@@ -359,19 +359,6 @@ export async function generateAdditionalForUser(
   })
   if (!settings) throw new Error('User settings not found')
 
-  const existingLog = await prisma.dailyGenerationLog.findUnique({
-    where: {
-      userId_generationDate_languageCode: {
-        userId,
-        generationDate: dateOnlyDate(dateOnly),
-        languageCode: settings.targetLanguageCode,
-      },
-    },
-  })
-  if (!existingLog) {
-    throw new Error('No daily deck to extend — run /generate/today first')
-  }
-
   // Separate lock key from the main daily lock so this doesn't collide with
   // a concurrent force-regenerate.
   const lockKey = `lock:additional:${userId}:${dateOnly}:${settings.targetLanguageCode}`
@@ -379,6 +366,19 @@ export async function generateAdditionalForUser(
   if (!lock) throw new Error('Another "more words" job is already running')
 
   try {
+    // Read under the lock: the job that held it before may have just added to this deck.
+    const existingLog = await prisma.dailyGenerationLog.findUnique({
+      where: {
+        userId_generationDate_languageCode: {
+          userId,
+          generationDate: dateOnlyDate(dateOnly),
+          languageCode: settings.targetLanguageCode,
+        },
+      },
+    })
+    if (!existingLog) {
+      throw new Error('No daily deck to extend — run /generate/today first')
+    }
     const nativeCode = settings.nativeLanguageCode
 
     const existingStateIds = new Set(
@@ -523,6 +523,18 @@ async function fillFromLlm(prisma: PrismaClient, input: FillFromLlmInput): Promi
   const isTaken = (card: VocabularyCard) =>
     skipCardIds.has(card.id) || selected.some((c) => c.id === card.id)
   const request = { userId, settings }
+  const findOrCreateCard = async (item: WordItem) => {
+    const existing = await findCard(item)
+    if (existing) return { card: existing, isNew: false }
+    try {
+      return { card: await createCard(prisma, settings, adapter.provider, item), isNew: true }
+    } catch (err) {
+      // Cards are shared by all users: another job can save the same word after the lookup above.
+      const theirs = isUniqueViolation(err) ? await findCard(item) : null
+      if (!theirs) throw err
+      return { card: theirs, isNew: false }
+    }
+  }
 
   for (const isFollowUp of [false, true]) {
     const needed = target - selected.length
@@ -554,20 +566,21 @@ async function fillFromLlm(prisma: PrismaClient, input: FillFromLlmInput): Promi
 
     for (const item of items) {
       // The LLM may not write up exactly what was picked, so each entry is checked again.
-      const existing = await findCard(item)
-      if (existing && isTaken(existing)) {
+      const { card, isNew } = await findOrCreateCard(item)
+      if (!isNew && isTaken(card)) {
         allRejected.add(item.lemma)
         continue
       }
-      selected.push(
-        existing
-          ? await backfillCard(prisma, settings, existing, item)
-          : await createCard(prisma, settings, adapter.provider, item),
-      )
+      selected.push(isNew ? card : await backfillCard(prisma, settings, card, item))
       if (selected.length >= target) break
     }
   }
   return [...allRejected]
+}
+
+/** Prisma's error for an insert that hit a unique constraint. */
+function isUniqueViolation(err: unknown): boolean {
+  return err instanceof Error && 'code' in err && err.code === 'P2002'
 }
 
 interface WordRequest {

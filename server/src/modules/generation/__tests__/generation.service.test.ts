@@ -527,6 +527,78 @@ describe('generateAdditionalForUser', () => {
   })
 })
 
+describe('jobs running side by side', () => {
+  beforeEach(() => {
+    script = []
+  })
+
+  it('keeps the cards another “more words” job added just before this one got the lock', async () => {
+    script = [['casa']]
+    const log = { id: 'log1', cardIds: ['first'], provider: 'GOOGLE' }
+    const { prisma, redis, tx, additional } = setup()
+    prisma.dailyGenerationLog.findUnique.mockImplementation(async () => ({
+      ...log,
+      cardIds: [...log.cardIds],
+    }))
+    // The other job finishes at the moment this one is granted the lock.
+    redis.set.mockImplementationOnce(async () => {
+      log.cardIds.push('theirs')
+      return 'OK'
+    })
+
+    await additional(1)
+
+    expect(tx.dailyGenerationLog.update).toHaveBeenCalledWith({
+      where: { id: 'log1' },
+      data: expect.objectContaining({ cardIds: { set: ['first', 'theirs', 'new-casa'] } }),
+    })
+  })
+
+  it('gives the lock back when there is no deck to extend', async () => {
+    const { redis, additional } = setup()
+
+    await expect(additional(1)).rejects.toThrow('No daily deck to extend')
+
+    expect(redis.eval).toHaveBeenCalledTimes(1)
+  })
+
+  // Someone else's job saves the same word between our lookup and our insert.
+  const loseTheRaceFor = (prisma: ReturnType<typeof setup>['prisma'], lemma: string) => {
+    let savedByThem = false
+    const find = prisma.vocabularyCard.findFirst.getMockImplementation()!
+    prisma.vocabularyCard.findFirst.mockImplementation(async (args) =>
+      savedByThem && args.where.lemma === lemma ? { id: `theirs-${lemma}` } : find(args),
+    )
+    prisma.vocabularyCard.create.mockImplementationOnce(async () => {
+      savedByThem = true
+      throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
+    })
+  }
+
+  it('uses the card another user’s job saved first', async () => {
+    script = [['casa', 'sol']]
+    const { prisma, daily } = setup()
+    loseTheRaceFor(prisma, 'casa')
+
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['theirs-casa', 'new-sol'])
+    expect(prisma.cardTranslation.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ cardId: 'theirs-casa' }),
+      }),
+    )
+  })
+
+  it('still fails on any other error while saving a word', async () => {
+    script = [['casa', 'sol']]
+    const { prisma, daily } = setup()
+    prisma.vocabularyCard.create.mockRejectedValueOnce(new Error('connection lost'))
+
+    await expect(daily()).rejects.toThrow('connection lost')
+  })
+})
+
 describe('isAutomaticRetryPending', () => {
   const job = (data: { automatic?: boolean }, attemptsMade: number, attempts?: number) => ({
     data,

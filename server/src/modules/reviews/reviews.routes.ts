@@ -65,18 +65,21 @@ export const reviewsRoutes: FastifyPluginAsyncZod = async (app) => {
       const { nextState, snapshot } = scheduleReview(current, rating)
 
       const saved = await app.prisma.$transaction(async (tx) => {
-        const state = current
-          ? await tx.userCardState.update({
-              where: { id: current.id },
+        // Written only while the card is still as it was read: of two requests for the same card
+        // at once, one counts and the other changes nothing and answers with what was saved.
+        const { count } = current
+          ? await tx.userCardState.updateMany({
+              where: { id: current.id, reps: current.reps },
               data: { ...nextState },
             })
-          : await tx.userCardState.create({
-              data: {
-                userId,
-                cardId,
-                ...nextState,
-              },
+          : await tx.userCardState.createMany({
+              data: { userId, cardId, ...nextState },
+              skipDuplicates: true,
             })
+        const state = await tx.userCardState.findUniqueOrThrow({
+          where: { userId_cardId: { userId, cardId } },
+        })
+        if (count === 0) return state
         await tx.reviewLog.create({
           data: {
             userId,

@@ -43,7 +43,10 @@ async function setup() {
     lastReview: new Date(),
   }
   const tx = {
-    userCardState: { create: vi.fn(async () => savedState), update: vi.fn() },
+    userCardState: {
+      createMany: vi.fn(async () => ({ count: 1 })),
+      findUniqueOrThrow: vi.fn(async () => savedState),
+    },
     reviewLog: { create: vi.fn(async () => ({})) },
   }
   const prisma = {

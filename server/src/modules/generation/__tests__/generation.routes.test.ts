@@ -46,12 +46,21 @@ async function setup(opts: {
     userCardState: { deleteMany: vi.fn(async () => ({ count: 2 })) },
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   }
+  // Top-ups used per day, counted for real; quota counters answer with the configured use count.
+  const topUps = new Map<string, number>()
   const redis = {
-    get: vi.fn(async (_key: string): Promise<string | null> => null),
+    get: vi.fn(async (key: string): Promise<string | null> => topUps.get(key)?.toString() ?? null),
     set: vi.fn(async () => 'OK'),
     del: vi.fn(),
-    // Quota counters answer with the configured use count, anything else (top-ups) with 1.
-    incr: vi.fn(async (key: string) => (key.startsWith('quota:') ? (opts.quotaUsed ?? 1) : 1)),
+    incr: vi.fn(async (key: string) => {
+      if (key.startsWith('quota:')) return opts.quotaUsed ?? 1
+      topUps.set(key, (topUps.get(key) ?? 0) + 1)
+      return topUps.get(key)!
+    }),
+    decr: vi.fn(async (key: string) => {
+      topUps.set(key, (topUps.get(key) ?? 0) - 1)
+      return topUps.get(key)!
+    }),
     ttl: vi.fn(async () => 1500),
     expire: vi.fn(),
   }
@@ -74,7 +83,7 @@ async function setup(opts: {
   })
   await app.register(generationRoutes, { prefix: '/generate' })
   await app.ready()
-  return { app, prisma, redis, queues }
+  return { app, prisma, redis, queues, topUps }
 }
 
 describe('POST /generate/today?force=true', () => {
@@ -257,15 +266,57 @@ describe('POST /generate/more with fillShortfall', () => {
     expect(queues.userGeneration.add).toHaveBeenCalledTimes(1)
   })
 
+  const used = (topUps: Map<string, number>) => [...topUps.values()]
+
   it('refuses once the daily top-ups are used up', async () => {
-    const { app, redis, queues } = await setup({ provider: 'GOOGLE', hasKey: true })
-    redis.get.mockImplementation(async (key: string) =>
-      key.startsWith('gen:top-ups:') ? '3' : null,
-    )
+    const { app, queues, topUps } = await setup({ provider: 'GOOGLE', hasKey: true })
+    for (let i = 0; i < 3; i++) await post(app)
+
     const res = await post(app)
 
     expect(res.statusCode).toBe(409)
-    expect(queues.userGeneration.add).not.toHaveBeenCalled()
+    expect(res.json().message).toBe('TOP_UP_LIMIT')
+    expect(queues.userGeneration.add).toHaveBeenCalledTimes(3)
+    expect(used(topUps)).toEqual([3])
+  })
+
+  it('holds the daily cap when requests arrive at once', async () => {
+    const { app, prisma, queues } = await setup({ provider: 'GOOGLE', hasKey: true })
+    // All five are let past the deck lookup together, so each reaches the cap check unaware.
+    let waiting = 0
+    let release = () => {}
+    const allArrived = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    prisma.dailyGenerationLog.findUnique.mockImplementation(async () => {
+      if (++waiting === 5) release()
+      await allArrived
+      return EXISTING_LOG
+    })
+
+    const codes = await Promise.all(
+      Array.from({ length: 5 }, async () => (await post(app)).statusCode),
+    )
+
+    expect(codes.sort()).toEqual([202, 202, 202, 409, 409])
+    expect(queues.userGeneration.add).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not use up a top-up when the hourly quota refuses the request', async () => {
+    const { app, topUps } = await setup({ provider: 'GOOGLE', hasKey: true, quotaUsed: 1000 })
+
+    expect((await post(app)).statusCode).toBe(429)
+
+    expect(used(topUps).every((n) => n === 0)).toBe(true)
+  })
+
+  it('does not use up a top-up when the job cannot be queued', async () => {
+    const { app, queues, topUps } = await setup({ provider: 'GOOGLE', hasKey: true })
+    queues.userGeneration.add.mockRejectedValueOnce(new Error('redis down'))
+
+    expect((await post(app)).statusCode).toBe(500)
+
+    expect(used(topUps).every((n) => n === 0)).toBe(true)
   })
 })
 

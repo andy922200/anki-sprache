@@ -8,24 +8,69 @@ vi.mock('@/config/env.config.js', () => ({ isDev: true, env: {} }))
 
 const { reviewsRoutes } = await import('../reviews.routes.js')
 
-async function setup() {
-  const savedState = {
-    id: 's1',
-    due: new Date(Date.now() + 10 * 60000),
-    stability: 1,
-    difficulty: 5,
-    state: 'LEARNING',
-    reps: 1,
-    lapses: 0,
-    lastReview: new Date(),
+interface StateRow {
+  id: string
+  due: Date
+  stability: number
+  difficulty: number
+  scheduledDays: number
+  learningSteps: number
+  reps: number
+  lapses: number
+  state: string
+  lastReview: Date | null
+}
+
+const LEARNING_STATE: StateRow = {
+  id: 's1',
+  due: new Date(),
+  stability: 1,
+  difficulty: 5,
+  scheduledDays: 0,
+  learningSteps: 1,
+  reps: 1,
+  lapses: 0,
+  state: 'LEARNING',
+  lastReview: new Date(Date.now() - 10 * 60000),
+}
+
+// One card's state, written the way Postgres would: a condition that no longer holds writes
+// nothing, and a second row for the same user and card is refused.
+function stateTable(initial: StateRow | null) {
+  let row = initial
+  const insert = (data: Partial<StateRow>) => {
+    row = { ...LEARNING_STATE, ...data }
+    return { ...row }
   }
-  const tx = {
-    userCardState: { create: vi.fn(async () => savedState), update: vi.fn() },
-    reviewLog: { create: vi.fn(async () => ({})) },
+  return {
+    findUnique: vi.fn(async () => row && { ...row }),
+    findUniqueOrThrow: vi.fn(async () => ({ ...row! })),
+    create: vi.fn(async ({ data }: { data: Partial<StateRow> }) => {
+      if (row) throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002' })
+      return insert(data)
+    }),
+    createMany: vi.fn(async ({ data }: { data: Partial<StateRow> }) => {
+      if (row) return { count: 0 }
+      insert(data)
+      return { count: 1 }
+    }),
+    update: vi.fn(async ({ data }: { data: Partial<StateRow> }) => insert({ ...row, ...data })),
+    updateMany: vi.fn(
+      async ({ where, data }: { where: { reps: number }; data: Partial<StateRow> }) => {
+        if (row?.reps !== where.reps) return { count: 0 }
+        insert({ ...row, ...data })
+        return { count: 1 }
+      },
+    ),
   }
+}
+
+async function setup(initial: StateRow | null = null) {
+  const states = stateTable(initial)
+  const tx = { userCardState: states, reviewLog: { create: vi.fn(async () => ({})) } }
   const prisma = {
     vocabularyCard: { findUnique: vi.fn(async () => ({ id: 'c1' })) },
-    userCardState: { findUnique: vi.fn(async () => null) },
+    userCardState: states,
     $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
   }
   const redis = { incr: vi.fn() }
@@ -41,7 +86,7 @@ async function setup() {
   })
   await app.register(reviewsRoutes, { prefix: '/reviews' })
   await app.ready()
-  return { app, tx }
+  return { app, tx, states }
 }
 
 const post = (app: Awaited<ReturnType<typeof setup>>['app'], durationMs: unknown) =>
@@ -83,5 +128,29 @@ describe('POST /reviews durationMs', () => {
     const { app } = await setup()
     expect((await post(app, -1)).statusCode).toBe(400)
     expect((await post(app, '1000')).statusCode).toBe(400)
+  })
+})
+
+describe('two reviews of the same card at once', () => {
+  it.each([
+    ['a card under review', LEARNING_STATE],
+    ['a card without a state yet', null],
+  ])('records %s once', async (_case, initial) => {
+    const { app, tx, states } = await setup(initial)
+    const read = states.findUnique.getMockImplementation()!
+    let other: Awaited<ReturnType<typeof post>> | undefined
+    // The other request runs from start to end between this one's read and its write.
+    states.findUnique.mockImplementationOnce(async () => {
+      const seen = await read()
+      other = await post(app, 1000)
+      return seen
+    })
+
+    const late = await post(app, 2000)
+
+    expect(other!.statusCode).toBe(200)
+    expect(late.statusCode).toBe(200)
+    expect(tx.reviewLog.create).toHaveBeenCalledTimes(1)
+    expect(late.json().state).toEqual(other!.json().state)
   })
 })
