@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken'
 import { env } from '@/config/env.config.js'
 import type { PrismaClient, User } from '@/generated/prisma/client.js'
 import { isValidTimezone } from '@/shared/time/timezone.js'
+import { InvalidRefreshTokenError } from './auth.errors.js'
 
 const googleClient = new OAuth2Client(env.GOOGLE_CLIENT_ID)
 
@@ -20,7 +21,7 @@ export async function verifyGoogleIdToken(idToken: string): Promise<VerifiedGoog
     audience: env.GOOGLE_CLIENT_ID,
   })
   const payload = ticket.getPayload()
-  if (!payload || !payload.sub || !payload.email) {
+  if (!payload?.sub || !payload.email) {
     throw new Error('Invalid Google ID token payload')
   }
   if (!payload.email_verified) {
@@ -107,12 +108,13 @@ function decodeExpiry(token: string): Date | null {
 }
 
 export function verifyRefreshToken(token: string): { userId: string; email: string } {
-  const payload = jwt.verify(token, env.JWT_REFRESH_SECRET) as {
-    userId: string
-    email: string
-    type: string
+  let payload: { userId: string; email: string; type: string }
+  try {
+    payload = jwt.verify(token, env.JWT_REFRESH_SECRET) as typeof payload
+  } catch (cause) {
+    throw new InvalidRefreshTokenError('Refresh token failed verification', { cause })
   }
-  if (payload.type !== 'refresh') throw new Error('Wrong token type')
+  if (payload.type !== 'refresh') throw new InvalidRefreshTokenError('Wrong token type')
   return { userId: payload.userId, email: payload.email }
 }
 
@@ -147,14 +149,14 @@ export async function rotateRefreshToken(
 
   const stored = await prisma.refreshToken.findUnique({ where: { tokenHash: oldHash } })
   if (!stored || stored.revokedAt || stored.expiresAt < new Date()) {
-    throw new Error('Refresh token is invalid or revoked')
+    throw new InvalidRefreshTokenError('Refresh token is invalid or revoked')
   }
   if (stored.userId !== payload.userId) {
-    throw new Error('Refresh token user mismatch')
+    throw new InvalidRefreshTokenError('Refresh token user mismatch')
   }
 
   const user = await prisma.user.findUnique({ where: { id: payload.userId } })
-  if (!user) throw new Error('User not found')
+  if (!user) throw new InvalidRefreshTokenError('User not found')
 
   const issued = await prisma.$transaction(async (tx) => {
     // Claim the token in the write itself: a concurrent request that read it as live loses here.
@@ -162,7 +164,8 @@ export async function rotateRefreshToken(
       where: { id: stored.id, revokedAt: null },
       data: { revokedAt: new Date() },
     })
-    if (claimed.count === 0) throw new Error('Refresh token is invalid or revoked')
+    if (claimed.count === 0)
+      throw new InvalidRefreshTokenError('Refresh token is invalid or revoked')
     const pair = await issueTokenPairAndStoreTx(tx, user, userAgent, ip)
     return pair
   })
@@ -192,11 +195,20 @@ async function issueTokenPairAndStoreTx(
   return { accessToken, refreshToken, refreshExpiresAt: expiresAt }
 }
 
+/**
+ * Every login and refresh adds a row; once past `expiresAt` a token is refused on its signature
+ * alone, so the row is of no further use.
+ */
+export async function deleteExpiredRefreshTokens(prisma: PrismaClient, now: Date): Promise<number> {
+  const { count } = await prisma.refreshToken.deleteMany({ where: { expiresAt: { lt: now } } })
+  return count
+}
+
 export async function revokeRefreshToken(prisma: PrismaClient, token: string): Promise<void> {
   const hash = hashRefreshToken(token)
-  await prisma.refreshToken
-    .update({ where: { tokenHash: hash }, data: { revokedAt: new Date() } })
-    .catch(() => {
-      /* idempotent */
-    })
+  // updateMany: a token that is already gone is fine, a failing database is not.
+  await prisma.refreshToken.updateMany({
+    where: { tokenHash: hash, revokedAt: null },
+    data: { revokedAt: new Date() },
+  })
 }

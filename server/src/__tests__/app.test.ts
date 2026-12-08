@@ -52,6 +52,7 @@ let app: FastifyInstance
 beforeAll(async () => {
   app = await buildApp()
   app.get('/test/ip', async (req) => req.ip)
+  app.get('/test/id', async (req) => req.id)
   await app.ready()
 })
 
@@ -209,6 +210,36 @@ describe('API docs authorization', () => {
   })
 })
 
+describe('anonymous requests', () => {
+  // A caller without a token learns that, and nothing about what the request should look like.
+  it('are turned away with 401 before their content is looked at', async () => {
+    const doc = (await app.inject({ url: '/docs/json' })).json<{
+      paths: Record<string, Record<string, { security?: unknown[] }>>
+    }>()
+    const protectedOperations = Object.entries(doc.paths)
+      .filter(([path]) => !path.startsWith('/test/'))
+      .flatMap(([path, methods]) =>
+        Object.entries(methods)
+          .filter(([, operation]) => operation.security?.length !== 0)
+          .map(([method]) => ({ method: method.toUpperCase(), path })),
+      )
+
+    expect(protectedOperations.length).toBeGreaterThan(10)
+    for (const { method, path } of protectedOperations) {
+      const res = await app.inject({
+        method: method as 'GET',
+        url: `${path.replace(/\{[^}]+\}/g, 'x')}?limit=not-a-number`,
+        headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
+        // Not even valid JSON, so a request that gets as far as parsing is told apart.
+        ...(method === 'GET' ? {} : { payload: '{' }),
+      })
+      expect(res.statusCode, `${method} ${path}`).toBe(401)
+      // The page has to be able to read the 401, or it never refreshes its token.
+      expect(res.headers['access-control-allow-origin']).toBe('http://localhost:5173')
+    }
+  })
+})
+
 describe('API docs in production', () => {
   it('are not served, while the API itself still is', async () => {
     mode.isProd = true
@@ -251,5 +282,35 @@ describe('startup', () => {
 
     expect(emitWarning.mock.calls.filter((call) => String(call).includes('FSTDEP'))).toEqual([])
     emitWarning.mockRestore()
+  })
+})
+
+describe('request id', () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+  it('gives each request its own id, the one its log lines carry', async () => {
+    const first = await app.inject({ url: '/test/id' })
+    const second = await app.inject({ url: '/test/id' })
+
+    expect(first.body).toMatch(UUID)
+    expect(first.headers['x-request-id']).toBe(first.body)
+    expect(second.body).not.toBe(first.body)
+  })
+
+  it('is returned on failures too, and a cross-origin page may read it', async () => {
+    const res = await app.inject({
+      url: '/no-such-route',
+      headers: { origin: 'http://localhost:5173' },
+    })
+
+    expect(res.statusCode).toBe(404)
+    expect(res.headers['x-request-id']).toMatch(UUID)
+    expect(res.headers['access-control-expose-headers']).toContain('x-request-id')
+  })
+
+  it('is not taken from the caller', async () => {
+    const res = await app.inject({ url: '/test/id', headers: { 'request-id': 'forged' } })
+
+    expect(res.body).toMatch(UUID)
   })
 })

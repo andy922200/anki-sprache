@@ -95,7 +95,7 @@ function toCardDto(card: CardWithRelations, state: CardStateRow | null): z.infer
 }
 
 export const cardsRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook('preHandler', app.authenticate)
+  app.addHook('onRequest', app.authenticate)
 
   // Everything the learner touched today, regardless of FSRS due date: today's
   // generated deck plus any card already reviewed today (e.g. older due cards).

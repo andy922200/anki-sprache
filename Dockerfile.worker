@@ -32,4 +32,6 @@ COPY --from=build /repo/server/dist ./server/dist
 COPY --from=build /repo/server/prisma ./server/prisma
 COPY --from=build /repo/server/node_modules ./server/node_modules
 WORKDIR /repo/server
+# 檔案維持 root 所有：應用程式只需要讀取
+USER node
 CMD ["node", "dist/worker.js"]

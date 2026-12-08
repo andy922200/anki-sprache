@@ -35,7 +35,7 @@ const patchSettingsSchema = z.object({
 })
 
 export const settingsRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook('preHandler', app.authenticate)
+  app.addHook('onRequest', app.authenticate)
 
   app.get('/', { schema: { response: { 200: settingsDto } } }, async (req) => {
     const s = await app.prisma.userSettings.findUniqueOrThrow({
@@ -55,7 +55,7 @@ export const settingsRoutes: FastifyPluginAsyncZod = async (app) => {
         const lang = await app.prisma.language.findUnique({
           where: { code: req.body.targetLanguageCode },
         })
-        if (!lang || !lang.enabled) throw app.httpErrors.badRequest('Language not available')
+        if (!lang?.enabled) throw app.httpErrors.badRequest('Language not available')
       }
       if (req.body.nativeLanguageCode) {
         const lang = await app.prisma.language.findUnique({

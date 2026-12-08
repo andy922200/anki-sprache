@@ -19,9 +19,12 @@ const r2 = new S3Client({
 
 export type AudioKind = 'lemma' | 'example'
 
+// Audio is cached for a year under its key, so a language whose voice changed gets new keys.
+const VOICE_FOLDERS: Record<string, string> = { pt: 'pt-PT/' }
+
 export function buildAudioKey(kind: AudioKind, languageCode: string, text: string): string {
   const hash = createHash('sha256').update(text).digest('hex')
-  return `audio/${kind}/${languageCode}/${hash}.mp3`
+  return `audio/${kind}/${languageCode}/${VOICE_FOLDERS[languageCode] ?? ''}${hash}.mp3`
 }
 
 export function extractKeyFromUrl(url: string): string | null {

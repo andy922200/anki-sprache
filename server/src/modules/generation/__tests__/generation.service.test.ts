@@ -2,17 +2,19 @@ import type { Redis } from 'ioredis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@/generated/prisma/client.js'
 
-// Each entry answers one request for candidate words: the lemmas to return, or an Error to throw.
-let script: (string[] | Error)[] = []
+// What the LLM replies with: lemmas, text sent back as is, or an Error to throw.
+type Reply = string[] | { raw: string } | Error
+// Each entry answers one request for candidate words.
+let script: Reply[] = []
 // Same for the requests that write words up; without an entry, exactly the named words come back.
-let entryScript: (string[] | Error)[] = []
+let entryScript: Reply[] = []
 // An LLM that always opens with the same favourites, whatever the prompt says to avoid.
 let favourites: string[] | null = null
 const prompts: { system: string; user: string }[] = []
 const complete = async (input: { system: string; user: string }) => {
   prompts.push(input)
   // A request either names the words to write up, or says how many to come up with.
-  const named = [...input.user.matchAll(/^- (\S+) \([A-Z]+\)$/gm)].map((m) => m[1]!)
+  const named = [...input.user.matchAll(/^- (\S+) \(([A-Z]+)\)$/gm)].map((m) => `${m[1]}:${m[2]}`)
   const howMany = Number(input.user.match(/(?:Produce|List) exactly (\d+)/)?.[1])
   const next = named.length
     ? (entryScript.shift() ?? named)
@@ -21,12 +23,17 @@ const complete = async (input: { system: string; user: string }) => {
       : script.shift()
   if (!next) throw new Error('unexpected LLM call')
   if (next instanceof Error) throw next
-  const word = (lemma: string) => ({
-    lemma,
-    pos: 'ADJECTIVE',
-    translation: lemma,
-    sentences: [{ text: `${lemma} 1`, translation: `${lemma} 1` }],
-  })
+  if ('raw' in next) return { content: next.raw, promptTokens: 1, completionTokens: 1 }
+  // "casa" is an adjective unless a part of speech is given, as in "porta:NOUN".
+  const word = (spec: string) => {
+    const [lemma, pos = 'ADJECTIVE'] = spec.split(':')
+    return {
+      lemma,
+      pos,
+      translation: lemma,
+      sentences: [{ text: `${lemma} 1`, translation: `${lemma} 1` }],
+    }
+  }
   return {
     content: JSON.stringify({ words: next.map(word) }),
     promptTokens: 1,
@@ -47,9 +54,8 @@ const {
   isAutomaticRetryPending,
   NoNewWordsError,
 } = await import('../generation.service.js')
-const { MAX_LEARNED_WORDS_TO_AVOID, MAX_LEARNED_WORDS_SHOWN } = await import(
-  '@/config/limits.config.js'
-)
+const { MAX_LEARNED_WORDS_TO_AVOID, MAX_LEARNED_WORDS_SHOWN, MAX_REJECTED_WORDS_TO_AVOID } =
+  await import('@/config/limits.config.js')
 
 // The lemma of each card the user already has, by id.
 const LEMMA_OF: Record<string, string> = { learned: 'livro', 'removed-bom': 'bom' }
@@ -125,14 +131,32 @@ function setup(
     },
     $transaction: vi.fn(async (cb: (t: typeof tx) => Promise<void>) => cb(tx)),
   }
+  // Keeps what is written, so a later run reads it back the way Redis would order it.
+  const sortedSets = new Map<string, Map<string, number>>()
   const redis = {
     set: vi.fn(async () => 'OK'),
     eval: vi.fn(async () => 1),
     del: vi.fn(),
     incr: vi.fn(),
-    smembers: vi.fn(async () => recentlyRejected),
-    sadd: vi.fn(),
+    zadd: vi.fn(async (key: string, ...pairs: (string | number)[]) => {
+      const scores = sortedSets.get(key) ?? new Map<string, number>()
+      for (let i = 0; i < pairs.length; i += 2) scores.set(String(pairs[i + 1]), Number(pairs[i]))
+      sortedSets.set(key, scores)
+    }),
+    zrange: vi.fn(async (key: string, start: number, stop: number, _order: 'REV') =>
+      [...(sortedSets.get(key) ?? [])]
+        .sort((a, b) => b[1] - a[1])
+        .slice(start, stop + 1)
+        .map(([member]) => member),
+    ),
     expire: vi.fn(),
+  }
+  // Words turned down before this run, newest first.
+  if (recentlyRejected.length) {
+    sortedSets.set(
+      'gen:recent-rejected-lemmas:u1',
+      new Map(recentlyRejected.map((lemma, i) => [lemma, -i])),
+    )
   }
   const db = prisma as unknown as PrismaClient
   const cache = redis as unknown as Redis
@@ -142,6 +166,9 @@ function setup(
     usage,
     logged,
     redis,
+    rememberedRejections: () => [
+      ...(sortedSets.get('gen:recent-rejected-lemmas:u1')?.keys() ?? []),
+    ],
     tx,
     daily: (options: { replace?: boolean; date?: Date } = {}) =>
       generateForUser(db, cache, {
@@ -248,6 +275,27 @@ describe('generateForUser', () => {
     await daily()
 
     expect(prompts[0]!.user).toContain('Avoid these lemmas: livro, comer')
+  })
+
+  it('avoids the latest rejected words when more are remembered than the prompt takes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const older = Array.from({ length: MAX_REJECTED_WORDS_TO_AVOID }, (_, i) => `older-${i}`)
+    const owned = [...older, 'newest']
+    for (const lemma of owned) EXISTING[lemma] = 'learned'
+    const { daily } = setup()
+
+    script = [older, []]
+    await expect(daily()).rejects.toBeInstanceOf(NoNewWordsError)
+    vi.advanceTimersByTime(1000)
+    script = [['newest'], []]
+    await expect(daily()).rejects.toBeInstanceOf(NoNewWordsError)
+    prompts.length = 0
+    script = [['casa', 'sol']]
+    await daily()
+
+    expect(listRequests()[0]!.user).toContain('newest')
+    for (const lemma of owned) delete EXISTING[lemma]
+    vi.useRealTimers()
   })
 
   it('never re-picks the cards a forced regenerate replaces, even if the LLM returns them', async () => {
@@ -364,26 +412,26 @@ describe('generateForUser', () => {
     const owned = Array.from({ length: MAX_LEARNED_WORDS_SHOWN + 4 }, (_, i) => `owned-${i}`)
     for (const lemma of owned) EXISTING[lemma] = 'learned'
     script = [owned, []]
-    const { daily, redis } = setup()
+    const { daily, rememberedRejections } = setup()
 
     const err = await daily().catch((e: unknown) => e)
     expect(err).toBeInstanceOf(NoNewWordsError)
     expect((err as InstanceType<typeof NoNewWordsError>).rejectedLemmas).toEqual(
       owned.slice(0, MAX_LEARNED_WORDS_SHOWN),
     )
-    expect(redis.sadd).toHaveBeenCalledWith('gen:rejected-lemmas:u1', ...owned)
+    expect(rememberedRejections()).toEqual(owned)
     for (const lemma of owned) delete EXISTING[lemma]
   })
 
   it('reports the rejected lemmas when the deck still comes up short', async () => {
     script = [['livro', 'casa'], ['livro']]
-    const { daily, redis } = setup()
+    const { daily, rememberedRejections } = setup()
     const result = await daily()
 
     expect(result.cardIds).toEqual(['new-casa'])
     expect(result.rejectedLemmas).toEqual(['livro'])
     expect(result.short).toBe(true)
-    expect(redis.sadd).toHaveBeenCalledWith('gen:rejected-lemmas:u1', 'livro')
+    expect(rememberedRejections()).toEqual(['livro'])
   })
 
   it('reports no rejected lemmas when the deck is full', async () => {
@@ -415,6 +463,53 @@ describe('generateForUser', () => {
     expect(logged).toHaveLength(0)
   })
 
+  // A missing comma, as the model has really sent it.
+  const BROKEN_JSON = { raw: '{ "words": [ { "lemma": "casa" } { "lemma": "sol" } ] }' }
+
+  it('asks again when the candidate list is not valid JSON', async () => {
+    script = [BROKEN_JSON, ['casa', 'sol']]
+    const { daily, usage } = setup()
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
+    expect(usage.map((u) => u.success)).toEqual([false, true, true])
+  })
+
+  it('asks again when the written-up entries are not valid JSON', async () => {
+    script = [['casa', 'sol']]
+    const { daily } = setup()
+    entryScript = [BROKEN_JSON]
+    const result = await daily()
+
+    expect(entryRequests()).toHaveLength(2)
+    expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
+  })
+
+  it('asks again when the reply is JSON of the wrong shape', async () => {
+    script = [{ raw: '{ "vocabulary": [] }' }, ['casa', 'sol']]
+    const { daily } = setup()
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
+  })
+
+  it('gives up after a second unreadable reply', async () => {
+    script = [BROKEN_JSON, BROKEN_JSON]
+    const { daily, logged } = setup()
+
+    await expect(daily()).rejects.toThrow(SyntaxError)
+    expect(listRequests()).toHaveLength(2)
+    expect(logged).toHaveLength(0)
+  })
+
+  it('does not ask again when the request itself fails', async () => {
+    script = [new Error('upstream down'), ['casa', 'sol']]
+    const { daily } = setup()
+
+    await expect(daily()).rejects.toThrow('upstream down')
+    expect(listRequests()).toHaveLength(1)
+  })
+
   it('fails when the first request fails', async () => {
     script = [new Error('upstream down')]
     const { daily, logged } = setup()
@@ -441,6 +536,75 @@ describe('generateForUser', () => {
     expect(result.cardIds).toEqual(['new-casa'])
     expect(result.reusedExisting).toBe(0)
     expect(result.createdNew).toBe(1)
+  })
+})
+
+describe('candidate words not worth a card', () => {
+  beforeEach(() => {
+    script = []
+    EXISTING.obrigado = 'learned'
+    EXISTING.porto = 'learned'
+  })
+  afterEach(() => {
+    delete EXISTING.obrigado
+    delete EXISTING.porto
+  })
+
+  it('counts the other gender form of a word the user has as already learned', async () => {
+    script = [['obrigada:INTERJECTION', 'casa'], []]
+    const { daily } = setup()
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-casa'])
+    expect(result.rejectedLemmas).toEqual(['obrigada'])
+  })
+
+  it('looks for the other form among adjectives and interjections only', async () => {
+    script = [['obrigada', 'casa', 'sol']]
+    const { daily, prisma } = setup()
+    await daily()
+
+    expect(prisma.vocabularyCard.findFirst).toHaveBeenCalledWith({
+      where: {
+        languageCode: 'pt',
+        lemma: 'obrigado',
+        partOfSpeech: { in: ['ADJECTIVE', 'INTERJECTION'] },
+      },
+    })
+  })
+
+  it('writes up only one of two gender forms suggested together', async () => {
+    script = [['bonito', 'bonita', 'sol']]
+    const { daily } = setup()
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-bonito', 'new-sol'])
+  })
+
+  it('drops the other form when the LLM writes it up without being asked', async () => {
+    script = [['casa', 'sol'], ['mar']]
+    const { daily } = setup()
+    entryScript = [['obrigada', 'casa']]
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-casa', 'new-mar'])
+  })
+
+  it('keeps a noun that differs from a learned one only in its ending', async () => {
+    script = [['porta:NOUN', 'sol']]
+    const { daily } = setup()
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-porta', 'new-sol'])
+  })
+
+  it('skips articles, without reporting them as learned', async () => {
+    script = [['o:ARTICLE', 'um:ARTICLE', 'casa'], []]
+    const { daily } = setup()
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-casa'])
+    expect(result.rejectedLemmas).toEqual([])
   })
 })
 

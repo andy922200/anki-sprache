@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { EXAMPLES_PER_LEVEL_MAX, SENTENCE_MAX_LENGTH } from '@/config/limits.config.js'
+import { targetLanguageForPrompt } from '@/shared/languages/varieties.js'
 
 export const cardAdjustmentResponseSchema = z.object({
   cardTranslation: z.string().min(1).max(300).optional(),
@@ -24,6 +25,7 @@ export const cardAdjustmentResponseSchema = z.object({
 export type CardAdjustmentResponse = z.infer<typeof cardAdjustmentResponseSchema>
 
 export interface BuildCardAdjustmentPromptInput {
+  targetLanguageCode: string
   targetLanguageName: string
   nativeLanguageName: string
   cefr: string
@@ -57,10 +59,11 @@ export function buildCardAdjustmentPrompt(input: BuildCardAdjustmentPromptInput)
     ? `Meaning anchor (in another language, for context only): "${input.meaningAnchor}"`
     : 'No prior translation available; infer the meaning from the word alone.'
 
+  const target = targetLanguageForPrompt(input.targetLanguageCode, input.targetLanguageName)
   const system = `You are a language tutor filling in missing translation/example data for a vocabulary card.
-Target language: ${input.targetLanguageName}.
+Target language: ${target.name}.
 Native language (for translations): ${input.nativeLanguageName}.
-You will be told which JSON fields to return; return ONLY those fields.`
+You will be told which JSON fields to return; return ONLY those fields.${target.varietyLine}`
 
   const sections: string[] = [
     `Word: "${input.lemma}"${pos}`,
@@ -85,7 +88,7 @@ You will be told which JSON fields to return; return ONLY those fields.`
     sections.push(
       '',
       `- "newExamples" (array of ${input.needNewExamples.count}): each item ` +
-        `{ "text": <example sentence in ${input.targetLanguageName}>, "translation": <translation in ${input.nativeLanguageName}> }. ` +
+        `{ "text": <example sentence in ${target.name}>, "translation": <translation in ${input.nativeLanguageName}> }. ` +
         `Vocabulary, tense, and clause structure must match CEFR ${input.cefr}. Each sentence under 20 words. Use "${input.lemma}" naturally.${ref}`,
     )
   }

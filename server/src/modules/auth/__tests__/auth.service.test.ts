@@ -13,8 +13,15 @@ vi.mock('@/config/env.config.js', () => ({
   },
 }))
 
-const { hashRefreshToken, rotateRefreshToken, signRefreshToken, upsertUserFromGoogle } =
-  await import('../auth.service.js')
+const {
+  deleteExpiredRefreshTokens,
+  hashRefreshToken,
+  revokeRefreshToken,
+  rotateRefreshToken,
+  signRefreshToken,
+  upsertUserFromGoogle,
+} = await import('../auth.service.js')
+const { InvalidRefreshTokenError } = await import('../auth.errors.js')
 
 interface TokenRow {
   id: string
@@ -31,7 +38,7 @@ function setup() {
   const rows: TokenRow[] = []
   let nextId = 1
   const add = (token: string, expiresAt: Date) => {
-    const row = {
+    const row: TokenRow = {
       id: `t${nextId++}`,
       userId: user.id,
       tokenHash: hashRefreshToken(token),
@@ -62,6 +69,11 @@ function setup() {
           return { count: hit.length }
         },
       ),
+      deleteMany: vi.fn(async ({ where }: { where: { expiresAt: { lt: Date } } }) => {
+        const gone = rows.filter((r) => r.expiresAt < where.expiresAt.lt)
+        for (const row of gone) rows.splice(rows.indexOf(row), 1)
+        return { count: gone.length }
+      }),
       create: vi.fn(async ({ data }: { data: Omit<TokenRow, 'id' | 'revokedAt'> }) => {
         const row = { id: `t${nextId++}`, revokedAt: null, ...data }
         rows.push(row)
@@ -77,7 +89,7 @@ function setup() {
     add(token, expiresAt)
     return token
   }
-  return { rows, prisma, db: prisma as unknown as PrismaClient, issue }
+  return { rows, prisma, db: prisma as unknown as PrismaClient, add, issue }
 }
 
 describe('rotateRefreshToken', () => {
@@ -111,6 +123,65 @@ describe('rotateRefreshToken', () => {
 
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
     expect(rows.filter((r) => r.revokedAt === null)).toHaveLength(1)
+  })
+})
+
+describe('refresh token failures', () => {
+  it.each([
+    ['a token that is not one of ours', () => 'not-a-jwt'],
+    ['a token the database does not have', () => signRefreshToken(user).token],
+  ])('calls %s invalid', async (_label, token) => {
+    const { db } = setup()
+
+    await expect(rotateRefreshToken(db, token())).rejects.toBeInstanceOf(InvalidRefreshTokenError)
+  })
+
+  it('passes a database failure on as it is', async () => {
+    const { db, prisma, issue } = setup()
+    const token = issue()
+    const outage = new Error('connection terminated')
+    prisma.refreshToken.findUnique.mockRejectedValue(outage)
+
+    await expect(rotateRefreshToken(db, token)).rejects.toBe(outage)
+  })
+})
+
+describe('deleteExpiredRefreshTokens', () => {
+  it('removes expired tokens, revoked or not, and keeps the rest', async () => {
+    const { rows, db, add } = setup()
+    const now = new Date('2026-12-09T00:00:00Z')
+    const past = new Date('2026-12-08T23:59:59Z')
+    const later = new Date('2026-12-09T00:00:01Z')
+    add('expired', past)
+    Object.assign(add('expired-and-revoked', past), { revokedAt: past })
+    const live = add('live', later)
+    const revoked = Object.assign(add('revoked', later), { revokedAt: past })
+
+    await expect(deleteExpiredRefreshTokens(db, now)).resolves.toBe(2)
+
+    expect(rows.map((r) => r.id)).toEqual([live.id, revoked.id])
+  })
+})
+
+describe('revokeRefreshToken', () => {
+  const dbWith = (updateMany: () => Promise<{ count: number }>) =>
+    ({ refreshToken: { updateMany: vi.fn(updateMany) } }) as unknown as PrismaClient
+
+  it('is fine with a token that is already gone', async () => {
+    await expect(
+      revokeRefreshToken(
+        dbWith(async () => ({ count: 0 })),
+        't',
+      ),
+    ).resolves.toBe(undefined)
+  })
+
+  it('fails when the database does, rather than reporting the token revoked', async () => {
+    const db = dbWith(async () => {
+      throw new Error('connection terminated')
+    })
+
+    await expect(revokeRefreshToken(db, 't')).rejects.toThrow('connection terminated')
   })
 })
 

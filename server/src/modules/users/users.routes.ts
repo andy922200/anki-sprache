@@ -16,7 +16,7 @@ const patchUserSchema = z.object({
 })
 
 export const usersRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook('preHandler', app.authenticate)
+  app.addHook('onRequest', app.authenticate)
 
   app.get('/', { schema: { response: { 200: userDto } } }, async (req) => {
     const user = await app.prisma.user.findUniqueOrThrow({ where: { id: req.user!.userId } })

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import Fastify, { type FastifyInstance } from 'fastify'
 import cors from '@fastify/cors'
@@ -49,10 +50,16 @@ export async function buildApp(): Promise<FastifyInstance> {
     // Only the private network (cloudflared on the compose network) may speak for the client:
     // req.ip is then the rightmost public X-Forwarded-For entry, which Cloudflare appends itself.
     trustProxy: 'uniquelocal',
+    // Unique across restarts, so an id a user reports points at one request in the logs.
+    genReqId: () => randomUUID(),
   }).withTypeProvider<ZodTypeProvider>()
 
   app.setValidatorCompiler(validatorCompiler)
   app.setSerializerCompiler(serializerCompiler)
+
+  app.addHook('onRequest', async (req, reply) => {
+    reply.header('x-request-id', req.id)
+  })
 
   // Security + core
   await app.register(helmet, { contentSecurityPolicy: false })
@@ -62,8 +69,9 @@ export async function buildApp(): Promise<FastifyInstance> {
     origin: env.CORS_ORIGIN.split(',').map((s) => s.trim()),
     credentials: true,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    // The page lives on another origin and can only read these, so the 429 can say when to retry.
-    exposedHeaders: ['retry-after'],
+    // The page lives on another origin and can only read these: when to retry a 429, and the
+    // request id to quote when reporting a failure.
+    exposedHeaders: ['retry-after', 'x-request-id'],
   })
 
   // Infra plugins

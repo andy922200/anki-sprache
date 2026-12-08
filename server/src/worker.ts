@@ -4,6 +4,7 @@ import { Redis } from 'ioredis'
 import pino from 'pino'
 import { PrismaClient } from './generated/prisma/client.js'
 import { env, isDev } from './config/env.config.js'
+import { closeWithin, SHUTDOWN_DEADLINE_MS } from './shared/process/shutdown.js'
 import { JOB_DEFAULTS, QUEUE_NAMES } from './shared/plugins/bullmq.plugin.js'
 import {
   isAutomaticRetryPending,
@@ -14,8 +15,10 @@ import {
   generateAdditionalForUser,
   noNewWordsKey,
   recordShortStreak,
+  scheduleDailyFanout,
   type GenerateForUserInput,
 } from './modules/generation/generation.service.js'
+import { deleteExpiredRefreshTokens } from './modules/auth/auth.service.js'
 
 interface GenerationJobData {
   userId: string
@@ -114,25 +117,26 @@ async function main() {
     { connection, concurrency: 4 },
   )
 
-  const fanoutWorker = new Worker(
-    QUEUE_NAMES.dailyFanout,
-    async () => {
-      const enqueued = await fanOutDailyGeneration(prisma, userGenerationQueue, new Date())
-      log.info({ enqueued }, 'dailyFanout: done')
-      return { enqueued }
-    },
-    { connection, concurrency: 1 },
-  )
-
-  // Register repeatable fanout job (runs every hour)
+  // Scheduled before its worker starts, so a left-over schedule is gone before it can run.
   const fanoutQueue = new Queue(QUEUE_NAMES.dailyFanout, {
     connection,
     defaultJobOptions: JOB_DEFAULTS.dailyFanout,
   })
-  await fanoutQueue.add(
-    'fanOutDaily',
-    {},
-    { repeat: { pattern: '0 * * * *' }, jobId: 'daily-fanout-cron' },
+  await scheduleDailyFanout(fanoutQueue)
+
+  const fanoutWorker = new Worker(
+    QUEUE_NAMES.dailyFanout,
+    async () => {
+      const enqueued = await fanOutDailyGeneration(prisma, userGenerationQueue, new Date())
+      // Housekeeping rides on this hourly run; failing it must not repeat the fan-out.
+      const expiredTokens = await deleteExpiredRefreshTokens(prisma, new Date()).catch((err) => {
+        log.error({ err }, 'dailyFanout: could not delete expired refresh tokens')
+        return 0
+      })
+      log.info({ enqueued, expiredTokens }, 'dailyFanout: done')
+      return { enqueued }
+    },
+    { connection, concurrency: 1 },
   )
 
   userGenerationWorker.on('failed', (job, err) => {
@@ -154,15 +158,21 @@ async function main() {
   for (const sig of ['SIGINT', 'SIGTERM'] as const) {
     process.on(sig, async () => {
       log.info(`Received ${sig}, shutting down workers`)
-      await Promise.all([
-        userGenerationWorker.close(),
-        fanoutWorker.close(),
-        userGenerationQueue.close(),
-        fanoutQueue.close(),
-      ])
-      await prisma.$disconnect()
-      await redis.quit()
-      process.exit(0)
+      const exitCode = await closeWithin(
+        async () => {
+          await Promise.all([
+            userGenerationWorker.close(),
+            fanoutWorker.close(),
+            userGenerationQueue.close(),
+            fanoutQueue.close(),
+          ])
+          await prisma.$disconnect()
+          await redis.quit()
+        },
+        SHUTDOWN_DEADLINE_MS,
+        (err) => log.error({ err }, 'shutdown did not finish cleanly'),
+      )
+      process.exit(exitCode)
     })
   }
 }

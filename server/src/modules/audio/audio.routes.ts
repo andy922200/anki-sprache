@@ -6,7 +6,7 @@ import { ensureAudio } from './audio.service.js'
 const audioResponse = z.object({ audioUrl: z.url() })
 
 export const audioRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook('preHandler', app.authenticate)
+  app.addHook('onRequest', app.authenticate)
 
   app.post(
     '/lemma/:cardId',

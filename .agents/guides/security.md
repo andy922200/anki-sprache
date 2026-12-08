@@ -18,6 +18,8 @@
 | Access | Pinia 記憶體（**不**存 localStorage） | `ACCESS_TOKEN_TTL`（預設 15m） | `JWT_ACCESS_SECRET`（≥ 32 字元，Zod 強制） | `Authorization: Bearer <token>` |
 | Refresh | httpOnly cookie `refresh_token` | `REFRESH_TOKEN_TTL`（預設 30d） | `JWT_REFRESH_SECRET`（≥ 32 字元） | DB 只存 SHA-256 hash，輪替時舊 token 標記 `revokedAt` |
 
+過期的 refresh token 由 worker 的每小時排程（`dailyFanout`）一併刪除；只撤銷但未過期的保留到過期。
+
 驗證路徑：`server/src/modules/auth/auth.service.ts`、`server/src/shared/plugins/auth.plugin.ts`。
 
 前端在收到 401 時由 `composables/useAxios.ts` 透過單一共享的 `refreshPromise` 呼叫 `/auth/refresh`，避免並發重複輪替。
@@ -77,7 +79,7 @@
 
 > 「補足」（`POST /generate/more` 帶 `fillShortfall: true`）有每日次數上限，不屬於 `@fastify/rate-limit`，說明見 [generation.md](./generation.md)。
 
-> `/generate/today`、`/generate/more` 的上限不走 `@fastify/rate-limit`（它在請求進來時就計數），而是 `spendQuota()`（`shared/quota/quota.ts`）：路由在**真的要排入工作之前**才扣一次，所以缺 key、語言停用、卡組已存在這類被提早拒絕的請求不耗額度。超過時回 429 並帶 `Retry-After`（秒）；跨網域的前端要讀得到，所以 CORS 有 `exposedHeaders: ['retry-after']`。數值在 `rate-limit.config.ts` 的 `LLM_QUOTAS`。
+> `/generate/today`、`/generate/more` 的上限不走 `@fastify/rate-limit`（它在請求進來時就計數），而是 `spendQuota()`（`shared/quota/quota.ts`）：路由在**真的要排入工作之前**才扣一次，所以缺 key、語言停用、卡組已存在這類被提早拒絕的請求不耗額度。超過時回 429 並帶 `Retry-After`（秒）；跨網域的前端要讀得到，所以 CORS 的 `exposedHeaders` 有 `retry-after`。數值在 `rate-limit.config.ts` 的 `LLM_QUOTAS`。
 
 > 其餘各列的數值集中在 `server/src/config/rate-limit.config.ts` 的 `RATE_LIMITS`；產品限制（每日新字上限、待複習上限、例句數等）在 `limits.config.ts`。調整時只改這兩個檔案，並同步本表。
 

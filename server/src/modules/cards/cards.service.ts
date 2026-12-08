@@ -120,6 +120,7 @@ export async function ensureCardExamples(
       settings.preferredLlmModel,
     )
     const prompt = buildCardAdjustmentPrompt({
+      targetLanguageCode: settings.targetLanguageCode,
       targetLanguageName: settings.targetLanguage.name,
       nativeLanguageName: settings.nativeLanguage.name,
       cefr: cefrLevel,

@@ -53,6 +53,15 @@ pnpm monorepo：`app/`（Vue 3 SPA）+ `server/`（Fastify API + BullMQ worker�
 
 ---
 
+## 失敗情境與資安檢查
+
+下列情況先套用對應的 skill（`.agents/skills/`；找不到時先告知使用者，不憑記憶補規範）。盤點時只回報，使用者選定後才改。
+
+- 新增或修改會寫資料、有非同步或有快取的功能：`fullstack-failure-check`。
+- 處理外部輸入、帳號、密鑰、資料庫或正式環境：`security-standards`。連正式環境要逐次取得使用者同意。
+
+---
+
 ## 絕對不要做
 
 - 勿將 Access Token 或任何 PII 寫入 `localStorage` / `sessionStorage`。

@@ -39,6 +39,11 @@ export default fp(async (app) => {
     defaultJobOptions: JOB_DEFAULTS.dailyFanout,
   })
 
+  // Connection errors (e.g. Redis down) reach no log unless someone listens.
+  for (const queue of [userGeneration, dailyFanout]) {
+    queue.on('error', (err) => app.log.error({ err, queue: queue.name }, 'queue error'))
+  }
+
   app.decorate('queues', { userGeneration, dailyFanout })
 
   app.addHook('onClose', async () => {
