@@ -13,8 +13,14 @@ vi.mock('@/config/env.config.js', () => ({
   },
 }))
 
-const { hashRefreshToken, rotateRefreshToken, signRefreshToken, upsertUserFromGoogle } =
-  await import('../auth.service.js')
+const {
+  hashRefreshToken,
+  revokeRefreshToken,
+  rotateRefreshToken,
+  signRefreshToken,
+  upsertUserFromGoogle,
+} = await import('../auth.service.js')
+const { InvalidRefreshTokenError } = await import('../auth.errors.js')
 
 interface TokenRow {
   id: string
@@ -111,6 +117,48 @@ describe('rotateRefreshToken', () => {
 
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
     expect(rows.filter((r) => r.revokedAt === null)).toHaveLength(1)
+  })
+})
+
+describe('refresh token failures', () => {
+  it.each([
+    ['a token that is not one of ours', () => 'not-a-jwt'],
+    ['a token the database does not have', () => signRefreshToken(user).token],
+  ])('calls %s invalid', async (_label, token) => {
+    const { db } = setup()
+
+    await expect(rotateRefreshToken(db, token())).rejects.toBeInstanceOf(InvalidRefreshTokenError)
+  })
+
+  it('passes a database failure on as it is', async () => {
+    const { db, prisma, issue } = setup()
+    const token = issue()
+    const outage = new Error('connection terminated')
+    prisma.refreshToken.findUnique.mockRejectedValue(outage)
+
+    await expect(rotateRefreshToken(db, token)).rejects.toBe(outage)
+  })
+})
+
+describe('revokeRefreshToken', () => {
+  const dbWith = (updateMany: () => Promise<{ count: number }>) =>
+    ({ refreshToken: { updateMany: vi.fn(updateMany) } }) as unknown as PrismaClient
+
+  it('is fine with a token that is already gone', async () => {
+    await expect(
+      revokeRefreshToken(
+        dbWith(async () => ({ count: 0 })),
+        't',
+      ),
+    ).resolves.toBe(undefined)
+  })
+
+  it('fails when the database does, rather than reporting the token revoked', async () => {
+    const db = dbWith(async () => {
+      throw new Error('connection terminated')
+    })
+
+    await expect(revokeRefreshToken(db, 't')).rejects.toThrow('connection terminated')
   })
 })
 

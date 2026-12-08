@@ -29,9 +29,10 @@ const service = vi.hoisted(() => ({
 vi.mock('../auth.service.js', () => service)
 
 const { authRoutes } = await import('../auth.routes.js')
+const { InvalidRefreshTokenError } = await import('../auth.errors.js')
 const { default: errorHandlerPlugin } = await import('@/shared/plugins/errorHandler.js')
 
-async function setup() {
+async function setup(logLines: string[] = []) {
   service.verifyGoogleIdToken.mockResolvedValue({ sub: 'g1', email: user.email, name: 'Andy' })
   service.upsertUserFromGoogle.mockResolvedValue(user)
   service.issueTokenPairAndStore.mockResolvedValue({
@@ -40,7 +41,7 @@ async function setup() {
     refreshExpiresAt: new Date('2030-01-01'),
   })
 
-  const app = Fastify()
+  const app = Fastify({ logger: { stream: { write: (line: string) => logLines.push(line) } } })
   app.setValidatorCompiler(validatorCompiler)
   app.setSerializerCompiler(serializerCompiler)
   await app.register(errorHandlerPlugin)
@@ -102,5 +103,62 @@ describe('POST /auth/google timezone', () => {
     const res = await login(app, { idToken: 'x'.repeat(20), timezone: 'A'.repeat(51) })
 
     expect(res.statusCode).toBe(400)
+  })
+})
+
+describe('POST /auth/google failures', () => {
+  // google-auth-library puts the token, or its claims, into the message after a colon.
+  it('records why a sign-in was refused without writing the token to the log', async () => {
+    const lines: string[] = []
+    const app = await setup(lines)
+    service.verifyGoogleIdToken.mockRejectedValue(
+      new Error('Invalid token signature: eyJhbGciOi.secret-claims.signature'),
+    )
+
+    const res = await login(app, { idToken: 'x'.repeat(20) })
+
+    expect(res.statusCode).toBe(401)
+    expect(lines.join('')).toContain('Invalid token signature')
+    expect(lines.join('')).not.toContain('secret-claims')
+  })
+})
+
+const refresh = (app: Awaited<ReturnType<typeof setup>>) =>
+  app.inject({ method: 'POST', url: '/auth/refresh', cookies: { refresh_token: 'old' } })
+
+describe('POST /auth/refresh failures', () => {
+  it('answers 401 for a token that is no longer good', async () => {
+    const app = await setup()
+    service.rotateRefreshToken.mockRejectedValue(new InvalidRefreshTokenError('revoked'))
+
+    expect((await refresh(app)).statusCode).toBe(401)
+  })
+
+  it('does not blame the token when the database fails, and logs it', async () => {
+    const lines: string[] = []
+    const app = await setup(lines)
+    service.rotateRefreshToken.mockRejectedValue(new Error('connection terminated'))
+
+    const res = await refresh(app)
+
+    expect(res.statusCode).toBe(500)
+    expect(lines.join('')).toContain('connection terminated')
+  })
+})
+
+describe('POST /auth/logout failures', () => {
+  // The page signs out whatever the answer: a cookie left behind would sign it back in.
+  it('still clears the cookie, but does not claim success', async () => {
+    const app = await setup()
+    service.revokeRefreshToken.mockRejectedValue(new Error('connection terminated'))
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/auth/logout',
+      cookies: { refresh_token: 'old' },
+    })
+
+    expect(res.statusCode).toBe(500)
+    expect(res.cookies).toEqual([expect.objectContaining({ name: 'refresh_token', value: '' })])
   })
 })

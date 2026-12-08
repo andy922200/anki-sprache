@@ -131,6 +131,8 @@ model VocabularyCard {
   states       UserCardState[]
   reviews      ReviewLog[]
 
+  // NULLS NOT DISTINCT in the database (set by a migration; Prisma cannot express it), so a
+  // word without a part of speech is unique too.
   @@unique([languageCode, lemma, partOfSpeech])
   @@index([languageCode, cefrLevel])
 }

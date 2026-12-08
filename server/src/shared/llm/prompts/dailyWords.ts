@@ -5,6 +5,8 @@ import {
   SENTENCE_MAX_LENGTH,
 } from '@/config/limits.config.js'
 import type { Gender } from '@/generated/prisma/enums.js'
+import { hasGenderForms } from '@/shared/languages/genderForms.js'
+import { targetLanguageForPrompt } from '@/shared/languages/varieties.js'
 import { LLM_REQUEST_TIMEOUT_MS } from '@/shared/llm/limits.js'
 import { genderSchema, partOfSpeechSchema } from '@/shared/schemas/enums.js'
 
@@ -183,6 +185,7 @@ export function dailyWordsBudget(count: number) {
 }
 
 interface PromptContext {
+  targetLanguageCode: string
   targetLanguageName: string
   nativeLanguageName: string
   cefr: string
@@ -191,18 +194,23 @@ interface PromptContext {
 const POS_CHOICES = partOfSpeechSchema.options.join('|')
 
 function systemPrompt(params: PromptContext) {
+  const target = targetLanguageForPrompt(params.targetLanguageCode, params.targetLanguageName)
   return `You are a vocabulary curator for a language learner.
-Target language: ${params.targetLanguageName}. Native language (for translations): ${params.nativeLanguageName}.
-CEFR level: ${params.cefr}. Select words suited to this level — common, useful, level-appropriate.`
+Target language: ${target.name}. Native language (for translations): ${params.nativeLanguageName}.
+CEFR level: ${params.cefr}. Select words suited to this level — common, useful, level-appropriate.${target.varietyLine}`
 }
 
 /** First request: just the words, cheap enough to ask for many and drop those the user has. */
 export function buildCandidateWordsPrompt(
   params: PromptContext & { count: number; excludeLemmas: string[] },
 ) {
+  const target = targetLanguageForPrompt(params.targetLanguageCode, params.targetLanguageName)
   const exclude = params.excludeLemmas
+  const genderFormRule = hasGenderForms(params.targetLanguageCode)
+    ? '\n- Adjectives and interjections: only the masculine form (e.g. "obrigado", never "obrigada")'
+    : ''
 
-  const user = `List exactly ${params.count} ${params.targetLanguageName} lemmas suitable for CEFR ${params.cefr}.
+  const user = `List exactly ${params.count} ${target.name} lemmas suitable for CEFR ${params.cefr}.
 Spread them over many different everyday topics.
 
 Return a JSON object with shape:
@@ -210,6 +218,7 @@ Return a JSON object with shape:
 
 Rules:
 - Lemma is the dictionary form; do not prefix with articles or particles
+- Do not list articles (words like "the" and "a")${genderFormRule}
 - Lowercase unless orthography requires otherwise
 - Avoid these lemmas: ${exclude.length ? exclude.join(', ') : '(none)'}
 - Return ONLY the JSON object, no prose, no code fences.`
@@ -218,9 +227,8 @@ Rules:
 }
 
 /** Second request: the full entries for the words that were picked. */
-export function buildDailyWordsPrompt(
-  params: PromptContext & { targetLanguageCode: string; words: CandidateWord[] },
-) {
+export function buildDailyWordsPrompt(params: PromptContext & { words: CandidateWord[] }) {
+  const target = targetLanguageForPrompt(params.targetLanguageCode, params.targetLanguageName)
   const conv = getConvention(params.targetLanguageCode)
   const articleRule = conv.promptRule
     ? `- ${conv.promptRule}`
@@ -229,7 +237,7 @@ export function buildDailyWordsPrompt(
     .map((w) => (w.pos ? `- ${w.lemma} (${w.pos})` : `- ${w.lemma}`))
     .join('\n')
 
-  const user = `Write vocabulary entries for exactly these ${params.targetLanguageName} lemmas, keeping each lemma and part of speech as listed:
+  const user = `Write vocabulary entries for exactly these ${target.name} lemmas, keeping each lemma and part of speech as listed:
 ${wordList}
 
 Return a JSON object with shape:
@@ -242,7 +250,7 @@ Return a JSON object with shape:
       "ipa": "string in /.../ form (phonemic), or null",
       "translation": "translation into ${params.nativeLanguageName}",
       "sentences": [
-        { "text": "example sentence in ${params.targetLanguageName}", "translation": "in ${params.nativeLanguageName}" }
+        { "text": "example sentence in ${target.name}", "translation": "in ${params.nativeLanguageName}" }
       ]
     }
   ]

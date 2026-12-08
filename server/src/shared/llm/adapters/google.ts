@@ -36,7 +36,8 @@ export function createGoogleAdapter(apiKey: string, model = 'gemini-2.5-flash'):
       return {
         content,
         promptTokens: usage?.promptTokenCount ?? 0,
-        completionTokens: usage?.candidatesTokenCount ?? 0,
+        // Thinking is billed as output but reported apart; the other providers include it.
+        completionTokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
       }
     },
   }

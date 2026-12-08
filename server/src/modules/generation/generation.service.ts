@@ -16,6 +16,10 @@ import {
 import { invalidateDueCards } from '@/shared/cache/dueCards.js'
 import { pruneExamples } from '@/shared/audio/pruneExamples.js'
 import { acquireLock } from '@/shared/lock/redisLock.js'
+import {
+  otherGenderForm,
+  PARTS_OF_SPEECH_WITH_GENDER_FORMS,
+} from '@/shared/languages/genderForms.js'
 import { extractJson } from '@/shared/llm/json.js'
 import {
   getAdapterForUser,
@@ -69,17 +73,19 @@ export const noNewWordsKey = (userId: string) => `gen:no-new-words:${userId}`
 
 const REJECTED_LEMMAS_TTL_SECONDS = 24 * 60 * 60
 const SHORT_STREAK_TTL_SECONDS = 7 * 24 * 60 * 60
-const rejectedLemmasKey = (userId: string) => `gen:rejected-lemmas:${userId}`
+/** A sorted set scored by when each word was turned down. */
+const rejectedLemmasKey = (userId: string) => `gen:recent-rejected-lemmas:${userId}`
 export const shortStreakKey = (userId: string) => `gen:short-streak:${userId}`
 
 /** Lemmas turned down recently, so a fresh request doesn't pay to hear them again. */
 async function recentRejectedLemmas(redis: Redis, userId: string): Promise<string[]> {
-  return (await redis.smembers(rejectedLemmasKey(userId))).slice(0, MAX_REJECTED_WORDS_TO_AVOID)
+  return redis.zrange(rejectedLemmasKey(userId), 0, MAX_REJECTED_WORDS_TO_AVOID - 1, 'REV')
 }
 
 async function rememberRejectedLemmas(redis: Redis, userId: string, lemmas: string[]) {
   if (!lemmas.length) return
-  await redis.sadd(rejectedLemmasKey(userId), ...lemmas)
+  const now = Date.now()
+  await redis.zadd(rejectedLemmasKey(userId), ...lemmas.flatMap((lemma) => [now, lemma]))
   await redis.expire(rejectedLemmasKey(userId), REJECTED_LEMMAS_TTL_SECONDS)
 }
 
@@ -522,6 +528,21 @@ async function fillFromLlm(prisma: PrismaClient, input: FillFromLlmInput): Promi
     })
   const isTaken = (card: VocabularyCard) =>
     skipCardIds.has(card.id) || selected.some((c) => c.id === card.id)
+  const genderPairOf = (word: CandidateWord) =>
+    otherGenderForm(settings.targetLanguageCode, word.lemma, word.pos)
+  // Whether the user has this word in its other gender, e.g. "obrigado" when offered "obrigada".
+  const hasOtherForm = async (word: CandidateWord) => {
+    const lemma = genderPairOf(word)
+    if (!lemma) return false
+    const card = await prisma.vocabularyCard.findFirst({
+      where: {
+        languageCode: settings.targetLanguageCode,
+        lemma,
+        partOfSpeech: { in: PARTS_OF_SPEECH_WITH_GENDER_FORMS },
+      },
+    })
+    return card !== null && isTaken(card)
+  }
   const request = { userId, settings }
   const findOrCreateCard = async (item: WordItem) => {
     const existing = await findCard(item)
@@ -550,10 +571,14 @@ async function fillFromLlm(prisma: PrismaClient, input: FillFromLlmInput): Promi
       })
       for (const word of candidates) {
         if (picked.length >= needed) break
+        // An article alone is not worth a card.
+        if (word.pos === 'ARTICLE') continue
         if (picked.some((p) => p.lemma === word.lemma && p.pos === word.pos)) continue
+        if (picked.some((p) => genderPairOf(p) === word.lemma)) continue
         const existing = await findCard(word)
-        if (existing && isTaken(existing)) allRejected.add(word.lemma)
-        else picked.push(word)
+        if ((existing && isTaken(existing)) || (await hasOtherForm(word))) {
+          allRejected.add(word.lemma)
+        } else picked.push(word)
       }
       avoidLemmas = [...new Set([...avoidLemmas, ...allRejected, ...picked.map((w) => w.lemma)])]
       if (!picked.length) continue
@@ -566,6 +591,11 @@ async function fillFromLlm(prisma: PrismaClient, input: FillFromLlmInput): Promi
 
     for (const item of items) {
       // The LLM may not write up exactly what was picked, so each entry is checked again.
+      if (item.pos === 'ARTICLE') continue
+      if (await hasOtherForm(item)) {
+        allRejected.add(item.lemma)
+        continue
+      }
       const { card, isNew } = await findOrCreateCard(item)
       if (!isNew && isTaken(card)) {
         allRejected.add(item.lemma)
@@ -623,17 +653,41 @@ async function requestEntries(
   return (await requestJson(prisma, adapter, { userId: p.userId, input, schema })).words
 }
 
-/** One LLM request whose JSON reply must fit `schema`; its usage is logged either way. */
+interface JsonRequest<T> {
+  userId: string
+  input: LlmCompletionInput
+  schema: z.ZodType<T>
+}
+
+/**
+ * A model now and then sends JSON that can't be read (a missing comma, the wrong shape). Asking
+ * again usually gets a good reply, so that is done once, right away. Failures of the request
+ * itself are the adapter's to retry.
+ */
 async function requestJson<T>(
   prisma: PrismaClient,
   adapter: LlmAdapter,
-  p: { userId: string; input: LlmCompletionInput; schema: z.ZodType<T> },
+  p: JsonRequest<T>,
+): Promise<T> {
+  try {
+    return await requestJsonOnce(prisma, adapter, p)
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err
+    return requestJsonOnce(prisma, adapter, p)
+  }
+}
+
+/** One LLM request whose JSON reply must fit `schema`; its usage is logged either way. */
+async function requestJsonOnce<T>(
+  prisma: PrismaClient,
+  adapter: LlmAdapter,
+  p: JsonRequest<T>,
 ): Promise<T> {
   const startedAt = Date.now()
   try {
     const res = await adapter.complete(p.input)
     const parsed = p.schema.safeParse(extractJson(res.content))
-    if (!parsed.success) throw new Error('LLM returned invalid JSON shape')
+    if (!parsed.success) throw new SyntaxError('LLM returned invalid JSON shape')
     await prisma.llmUsageLog.create({
       data: {
         userId: p.userId,
