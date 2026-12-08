@@ -12,6 +12,8 @@
   - 回應 schema 失敗：`isResponseSerializationError(error)` → 500 + log
   - v5+ 不再丟 `ZodError`，請**不要**自行 `instanceof ZodError` 判斷
 - HTTP 錯誤使用 `app.httpErrors.*`（來自 `@fastify/sensible`）。
+- 不要用 `.catch(() => {})` 或把任何錯誤都轉成預期的 4xx：只接住預期的那一種，其餘往外拋成 5xx（例：`InvalidRefreshTokenError`；「沒有資料也算成功」的刪除用 `deleteMany` / `updateMany`）。記錄第三方驗證錯誤前先確認訊息沒夾帶 token。
+- 每個回應都帶 `x-request-id`（UUID，不採用呼叫端傳來的值），日誌的 `reqId` 是同一個值，查單一請求的失敗用它搜。
 - Prisma 交易使用 `prisma.$transaction(async (tx) => { ... })`；跨步驟的寫入請放交易內。
 
 ## 新增功能的既定路徑

@@ -69,15 +69,10 @@ export const llmKeysRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => {
-      await app.prisma.llmApiKey
-        .delete({
-          where: {
-            userId_provider: { userId: req.user!.userId, provider: req.params.provider },
-          },
-        })
-        .catch(() => {
-          /* idempotent */
-        })
+      // deleteMany: removing a key that is not there is fine, a failing database is not.
+      await app.prisma.llmApiKey.deleteMany({
+        where: { userId: req.user!.userId, provider: req.params.provider },
+      })
       return { ok: true }
     },
   )

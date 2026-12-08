@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { env, isProd } from '@/config/env.config.js'
 import { RATE_LIMITS } from '@/config/rate-limit.config.js'
 import { authResponseSchema, googleLoginSchema } from './auth.schema.js'
+import { InvalidRefreshTokenError } from './auth.errors.js'
 import {
   issueTokenPairAndStore,
   revokeRefreshToken,
@@ -13,6 +14,11 @@ import {
 
 const REFRESH_COOKIE = 'refresh_token'
 
+/** google-auth-library puts the token, or its claims, after a colon; neither may be logged. */
+function verificationFailureReason(err: unknown): string {
+  return err instanceof Error ? err.message.split(':')[0]! : 'unknown'
+}
+
 export const authRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/google',
@@ -22,7 +28,9 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const { idToken, timezone } = req.body
-      const profile = await verifyGoogleIdToken(idToken).catch(() => {
+      const profile = await verifyGoogleIdToken(idToken).catch((err: unknown) => {
+        // A wrong client id or unreachable Google certificates look the same to the visitor.
+        req.log.warn({ reason: verificationFailureReason(err) }, 'Google verification failed')
         throw app.httpErrors.unauthorized('Google verification failed')
       })
       const user = await upsertUserFromGoogle(app.prisma, profile, timezone)
@@ -60,7 +68,8 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
         token,
         req.headers['user-agent'],
         req.ip,
-      ).catch(() => {
+      ).catch((err: unknown) => {
+        if (!(err instanceof InvalidRefreshTokenError)) throw err
         throw app.httpErrors.unauthorized('Invalid refresh token')
       })
       setRefreshCookie(reply, rotated.refreshToken, rotated.refreshExpiresAt)
@@ -76,8 +85,10 @@ export const authRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const token = req.cookies[REFRESH_COOKIE]
-      if (token) await revokeRefreshToken(app.prisma, token)
+      // Cleared first: the page signs out whatever the answer, so a failed revoke must not
+      // leave a cookie that signs it back in.
       reply.clearCookie(REFRESH_COOKIE, refreshCookieAttributes())
+      if (token) await revokeRefreshToken(app.prisma, token)
       return { ok: true }
     },
   )
