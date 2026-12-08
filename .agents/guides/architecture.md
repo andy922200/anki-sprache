@@ -28,7 +28,7 @@
 | Monorepo | pnpm workspaces（`app/` + `server/`），pnpm 10.33.2 |
 | Frontend | Vue 3.5、TypeScript 6、Vite 8（Rolldown）、Tailwind CSS 4、Pinia 4、Vue Router 5、vue-i18n 11、Axios 1.21 |
 | Backend | Fastify 5.12、Prisma 7（Rust-free + driver adapter）、PostgreSQL 18、Redis 7、BullMQ 6、ts-fsrs 5.3、Zod 4、Pino 10、jsonwebtoken 9 |
-| LLM SDKs | `@anthropic-ai/sdk` 0.91、`openai` 7、`@google/genai` 3、`google-auth-library` 11 |
+| LLM SDKs | `@anthropic-ai/sdk` 1、`openai` 7、`@google/genai` 3、`google-auth-library` 11 |
 | 音檔 | Google Cloud Text-to-Speech（REST）、Cloudflare R2（經 `@aws-sdk/client-s3`） |
 | 安全 | `@fastify/helmet`、`@fastify/cors` 11、`@fastify/rate-limit`、`@fastify/cookie`、AES-256-GCM |
 | 風格 / Lint | ESLint 10 + Prettier 3.8（前端）、Biome 2（後端）、EditorConfig |
@@ -91,7 +91,7 @@ anki-sprache/
 - **Vite 8**：Rolldown 引擎，build 速度快且 chunk 切得更細。我們沒用 `import.meta.hot.accept`，升級沒碰到破壞性變更；CSS 預設 minifier 變成 Lightning CSS。
 - **ts-fsrs 停在 5**：6 要求 Node 24（本專案是 22），型別與間隔的亂數也有破壞性變更；升 Node 時一併評估。`Card.elapsed_days` 已 `@deprecated`，`scheduler.ts` 中該 input 是即時計算的。
 - **TypeScript 停在 6**：`typescript-eslint` 只支援到 6.0。**`@types/node` 停在 22**：跟著執行環境的 Node 版本。
-- **`@anthropic-ai/sdk` 停在 0.91**：1.x 改用 API 版本 `2026-10-21`，該版本不收 `temperature`（`adapters/anthropic.ts` 目前送 0.5），要先決定是否拿掉。
+- **Anthropic 不送 `temperature`**：`@anthropic-ai/sdk` 1.x 用的 API 版本 `2026-10-21` 收到它會回 400（Claude 4.7 以後的模型也只收預設值）；`adapters/anthropic.ts` 勿比照 OpenAI / Google 加回去。
 - **`@google/genai`**：預設打 `v1` 端點，`shared/llm/adapters/google.ts` 刻意固定 `v1beta`（使用者可自訂模型，preview 模型只在 `v1beta`）。不給 `retryOptions`，重試只走 `retryable()`。
 - **`pnpm-workspace.yaml` 的 `overrides`**：`effect`（Prisma 鎖死版本）、`js-beautify` 的 `glob`、`editorconfig` 的 `minimatch` 是為了安全告警而強制指定，上游收得下修正版後就拿掉。升級 Prisma 時要確認 `effect` 那條是否還需要，並實際啟動一次正式映像（啟動指令會跑 `prisma migrate deploy`）。
 - **Tailwind CSS 4** 已 GA，不再是 beta。
