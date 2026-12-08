@@ -1,0 +1,41 @@
+name: server-check
+
+# 後端的檢查。PR 時直接執行；推到 master 時由 deploy.yml 呼叫，通過才建映像，兩邊跑同一份步驟。
+on:
+  pull_request:
+    paths:
+      - server/**
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .nvmrc
+      - .github/workflows/server-check.yml
+  workflow_call:
+
+# 只取消 PR 上過時的執行；部署中的檢查不能被中斷
+concurrency:
+  group: server-check-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter ./server...
+      # prisma.config.ts 載入時要求 DATABASE_URL；generate 不連線，給佔位值即可
+      - run: pnpm --filter ./server exec prisma generate
+        env:
+          DATABASE_URL: postgresql://build:build@localhost:5432/build
+      - run: pnpm --filter ./server typecheck
+      - run: pnpm --filter ./server lint
+      - run: pnpm --filter ./server format:check
+      - run: pnpm --filter ./server test

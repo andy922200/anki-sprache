@@ -9,7 +9,7 @@
 ## 規則
 
 - 對外流量只經 Cloudflare Tunnel；`deploy/compose.yml` **不得**新增 `ports:`。
-- `deploy.yml` 的 `build` 必須 `needs: check`（後端型別檢查、lint、測試）；`check` 紅燈時修原因，勿移除步驟或加 `continue-on-error`。前端由 Cloudflare Pages 部署，不經這道關卡；`pages.yml` 只等 Pages 的 check run、不佈署，也不要讓它與後端佈署互相等待。
+- `deploy.yml` 的 `build` 必須 `needs: check`；`check` 呼叫 `server-check.yml`（後端型別檢查、lint、格式、測試，PR 時也跑），要加檢查就加在那裡，勿在 `deploy.yml` 另寫一份。`check` 紅燈時修原因，勿移除步驟或加 `continue-on-error`。前端由 Cloudflare Pages 部署，不經這道關卡；`pages.yml` 只等 Pages 的 check run、不佈署，也不要讓它與後端佈署互相等待。
 - 前端的 lint、格式、測試與型別 / build 檢查在 `app-check.yml`（PR 與推到 `master` 時，限前端相關檔案）。它擋不住 Cloudflare Pages 佈署，紅燈要在合併前處理；勿併進 `deploy.yml`，否則前端失敗會連帶擋住後端佈署。
 - 版號與 Release 由 `release.yml` 在合併到 `master` 後處理（規則見 README「自動發版」）：勿手動改 `package.json` 版號或打 tag。它靠 workflow 名稱 `pages` 判斷其他 workflow 都已列出、並排除自己的 `release`，改名時要同步 `wait-workflows.sh`。推回 `master` 必須用 `GITHUB_TOKEN`（換成其他 token 會再觸發部署）。
 - Redis 必須維持 `noeviction`（BullMQ 要求，否則排隊中的 job 可能無聲消失）。
