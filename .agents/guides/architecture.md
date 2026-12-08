@@ -26,7 +26,7 @@
 | 層級 | 主要套件 |
 |---|---|
 | Monorepo | pnpm workspaces（`app/` + `server/`），pnpm 10.33.2 |
-| Frontend | Vue 3.5、TypeScript 6、Vite 8（Rolldown）、Tailwind CSS 4、Pinia 3、Vue Router 5、vue-i18n 11、Axios 1.21 |
+| Frontend | Vue 3.5、TypeScript 6、Vite 8（Rolldown）、Tailwind CSS 4、Pinia 4、Vue Router 5、vue-i18n 11、Axios 1.21 |
 | Backend | Fastify 5.12、Prisma 7（Rust-free + driver adapter）、PostgreSQL 18、Redis 7、BullMQ 6、ts-fsrs 5.3、Zod 4、Pino 10、jsonwebtoken 9 |
 | LLM SDKs | `@anthropic-ai/sdk` 0.91、`openai` 7、`@google/genai` 3、`google-auth-library` 11 |
 | 音檔 | Google Cloud Text-to-Speech（REST）、Cloudflare R2（經 `@aws-sdk/client-s3`） |
