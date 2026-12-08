@@ -10,6 +10,7 @@
 - 日期：`DailyGenerationLog.generationDate` 是**使用者時區**的日曆日期（以 UTC 零時儲存）。讀寫該欄位、傳 job 的 `generationDate`、組 `gen:top-ups` key 一律用 `shared/time/localDay.ts` 的 `generationDateFor` / `localDateFor`，勿用 `toISOString().slice(0, 10)` 取「今天」。
 - 順序：今天已有 `DailyGenerationLog` 就直接回傳 → 先 `pickRandomCards` 從全站詞庫挑（排除使用者已有的卡，且須已有其母語翻譯與例句；上限為 `dailyNewCount`，追加則為 `count`）→ 不足才呼叫 LLM（`fillFromLlm`，最多兩輪）。
 - LLM 產字分兩步（每輪最多兩次請求）：先只要單字與詞性的候選清單（`MIN_CANDIDATE_WORDS` 個，需要的字多時為每字 `CANDIDATE_WORDS_PER_NEW_WORD` 個），用資料庫濾掉使用者已有的，再只替挑中的字要翻譯、音標與例句。勿改回一次只要所需字數：模型常不理避開清單，一次要幾個字會全是已學過的。
+- LLM 的回覆讀不出來（壞 JSON 或形狀不對，丟 `SyntaxError`）時，`requestJson` 立刻再問一次；兩次都記 `LlmUsageLog`。請求本身失敗（網路、金鑰、額度）不在這裡重試。
 - LLM 提的字只在「使用者自己已有」時才被拒；全站已有但使用者沒有的字會沿用並補翻譯 / 例句（`backfillCard`）。prompt 不帶詞庫，靠事後比對。
 - 一張都湊不到須丟 `NoNewWordsError` 且**不寫空的今日記錄**（否則今天會被誤判為已完成）；worker 以 `UnrecoverableError` 不自動重試。
 - 避開清單：候選清單那次請求的 `Avoid these lemmas` 帶最近被拒的字（Redis，最多 `MAX_REJECTED_WORDS_TO_AVOID`）與使用者在目標語言已有的字（最新的優先，最多 `MAX_LEARNED_WORDS_TO_AVOID`）。它只用來減少浪費的候選字，把關靠資料庫比對。

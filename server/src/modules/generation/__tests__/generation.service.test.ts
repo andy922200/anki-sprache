@@ -2,10 +2,12 @@ import type { Redis } from 'ioredis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PrismaClient } from '@/generated/prisma/client.js'
 
-// Each entry answers one request for candidate words: the lemmas to return, or an Error to throw.
-let script: (string[] | Error)[] = []
+// What the LLM replies with: lemmas, text sent back as is, or an Error to throw.
+type Reply = string[] | { raw: string } | Error
+// Each entry answers one request for candidate words.
+let script: Reply[] = []
 // Same for the requests that write words up; without an entry, exactly the named words come back.
-let entryScript: (string[] | Error)[] = []
+let entryScript: Reply[] = []
 // An LLM that always opens with the same favourites, whatever the prompt says to avoid.
 let favourites: string[] | null = null
 const prompts: { system: string; user: string }[] = []
@@ -21,6 +23,7 @@ const complete = async (input: { system: string; user: string }) => {
       : script.shift()
   if (!next) throw new Error('unexpected LLM call')
   if (next instanceof Error) throw next
+  if ('raw' in next) return { content: next.raw, promptTokens: 1, completionTokens: 1 }
   const word = (lemma: string) => ({
     lemma,
     pos: 'ADJECTIVE',
@@ -413,6 +416,53 @@ describe('generateForUser', () => {
     expect(err).toBeInstanceOf(NoNewWordsError)
     expect((err as InstanceType<typeof NoNewWordsError>).rejectedLemmas).toEqual([])
     expect(logged).toHaveLength(0)
+  })
+
+  // A missing comma, as the model has really sent it.
+  const BROKEN_JSON = { raw: '{ "words": [ { "lemma": "casa" } { "lemma": "sol" } ] }' }
+
+  it('asks again when the candidate list is not valid JSON', async () => {
+    script = [BROKEN_JSON, ['casa', 'sol']]
+    const { daily, usage } = setup()
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
+    expect(usage.map((u) => u.success)).toEqual([false, true, true])
+  })
+
+  it('asks again when the written-up entries are not valid JSON', async () => {
+    script = [['casa', 'sol']]
+    const { daily } = setup()
+    entryScript = [BROKEN_JSON]
+    const result = await daily()
+
+    expect(entryRequests()).toHaveLength(2)
+    expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
+  })
+
+  it('asks again when the reply is JSON of the wrong shape', async () => {
+    script = [{ raw: '{ "vocabulary": [] }' }, ['casa', 'sol']]
+    const { daily } = setup()
+    const result = await daily()
+
+    expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
+  })
+
+  it('gives up after a second unreadable reply', async () => {
+    script = [BROKEN_JSON, BROKEN_JSON]
+    const { daily, logged } = setup()
+
+    await expect(daily()).rejects.toThrow(SyntaxError)
+    expect(listRequests()).toHaveLength(2)
+    expect(logged).toHaveLength(0)
+  })
+
+  it('does not ask again when the request itself fails', async () => {
+    script = [new Error('upstream down'), ['casa', 'sol']]
+    const { daily } = setup()
+
+    await expect(daily()).rejects.toThrow('upstream down')
+    expect(listRequests()).toHaveLength(1)
   })
 
   it('fails when the first request fails', async () => {

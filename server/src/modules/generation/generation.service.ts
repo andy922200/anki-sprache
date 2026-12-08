@@ -623,17 +623,41 @@ async function requestEntries(
   return (await requestJson(prisma, adapter, { userId: p.userId, input, schema })).words
 }
 
-/** One LLM request whose JSON reply must fit `schema`; its usage is logged either way. */
+interface JsonRequest<T> {
+  userId: string
+  input: LlmCompletionInput
+  schema: z.ZodType<T>
+}
+
+/**
+ * A model now and then sends JSON that can't be read (a missing comma, the wrong shape). Asking
+ * again usually gets a good reply, so that is done once, right away. Failures of the request
+ * itself are the adapter's to retry.
+ */
 async function requestJson<T>(
   prisma: PrismaClient,
   adapter: LlmAdapter,
-  p: { userId: string; input: LlmCompletionInput; schema: z.ZodType<T> },
+  p: JsonRequest<T>,
+): Promise<T> {
+  try {
+    return await requestJsonOnce(prisma, adapter, p)
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) throw err
+    return requestJsonOnce(prisma, adapter, p)
+  }
+}
+
+/** One LLM request whose JSON reply must fit `schema`; its usage is logged either way. */
+async function requestJsonOnce<T>(
+  prisma: PrismaClient,
+  adapter: LlmAdapter,
+  p: JsonRequest<T>,
 ): Promise<T> {
   const startedAt = Date.now()
   try {
     const res = await adapter.complete(p.input)
     const parsed = p.schema.safeParse(extractJson(res.content))
-    if (!parsed.success) throw new Error('LLM returned invalid JSON shape')
+    if (!parsed.success) throw new SyntaxError('LLM returned invalid JSON shape')
     await prisma.llmUsageLog.create({
       data: {
         userId: p.userId,
