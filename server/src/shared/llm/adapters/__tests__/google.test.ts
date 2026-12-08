@@ -48,6 +48,19 @@ describe('Google adapter', () => {
     expect(result).toEqual({ content: '{"a":1}', promptTokens: 5, completionTokens: 6 })
   })
 
+  it('counts thinking as output, which Google bills but reports apart', async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond(200, {
+        candidates: [{ content: { role: 'model', parts: [{ text: '{}' }] } }],
+        usageMetadata: { promptTokenCount: 5, candidatesTokenCount: 6, thoughtsTokenCount: 40 },
+      }),
+    )
+
+    const result = await adapter().complete({ system: 'sys', user: 'usr' })
+
+    expect(result.completionTokens).toBe(46)
+  })
+
   it('asks the chosen model for a JSON reply with the key of the user', async () => {
     fetchMock.mockResolvedValueOnce(
       respond(200, { candidates: [{ content: { role: 'model', parts: [{ text: '{}' }] } }] }),
