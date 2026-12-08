@@ -195,6 +195,15 @@ async function issueTokenPairAndStoreTx(
   return { accessToken, refreshToken, refreshExpiresAt: expiresAt }
 }
 
+/**
+ * Every login and refresh adds a row; once past `expiresAt` a token is refused on its signature
+ * alone, so the row is of no further use.
+ */
+export async function deleteExpiredRefreshTokens(prisma: PrismaClient, now: Date): Promise<number> {
+  const { count } = await prisma.refreshToken.deleteMany({ where: { expiresAt: { lt: now } } })
+  return count
+}
+
 export async function revokeRefreshToken(prisma: PrismaClient, token: string): Promise<void> {
   const hash = hashRefreshToken(token)
   // updateMany: a token that is already gone is fine, a failing database is not.

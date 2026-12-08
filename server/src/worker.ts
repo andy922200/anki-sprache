@@ -16,6 +16,7 @@ import {
   recordShortStreak,
   type GenerateForUserInput,
 } from './modules/generation/generation.service.js'
+import { deleteExpiredRefreshTokens } from './modules/auth/auth.service.js'
 
 interface GenerationJobData {
   userId: string
@@ -118,7 +119,12 @@ async function main() {
     QUEUE_NAMES.dailyFanout,
     async () => {
       const enqueued = await fanOutDailyGeneration(prisma, userGenerationQueue, new Date())
-      log.info({ enqueued }, 'dailyFanout: done')
+      // Housekeeping rides on this hourly run; failing it must not repeat the fan-out.
+      const expiredTokens = await deleteExpiredRefreshTokens(prisma, new Date()).catch((err) => {
+        log.error({ err }, 'dailyFanout: could not delete expired refresh tokens')
+        return 0
+      })
+      log.info({ enqueued, expiredTokens }, 'dailyFanout: done')
       return { enqueued }
     },
     { connection, concurrency: 1 },
