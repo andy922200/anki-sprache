@@ -219,6 +219,7 @@ ORDER BY c."languageCode", c.lemma, e."orderIndex";
 | `audit:audio` | 找出 R2 上沒有 DB 參照的孤兒音檔，可選擇刪除 |
 | `prune:audio:lang <code>` | 刪除某個語言代碼底下的全部音檔（停用語言時使用） |
 | `backfill:pt-gender` | 以 LLM 回填既有葡萄牙文名詞的陰陽性；需自備 `BACKFILL_LLM_PROVIDER` / `BACKFILL_LLM_KEY` |
+| `normalize:timezones` | 把使用者資料中不合法的時區值（如 `UTC+8`）轉成 IANA 名稱；對照不到的只列出、不改 |
 
 > 想對遠端 DB 或正式 bucket 執行時，用 shell 匯出 `DATABASE_URL`、`R2_BUCKET`、`R2_PUBLIC_URL` 覆寫即可（shell 優先於 `--env-file`），仍須保留本機 `server/.env` 以通過環境變數校驗。
 
