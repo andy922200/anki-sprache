@@ -265,7 +265,7 @@ describe('the two requests', () => {
       excludeLemmas: ['gato', 'livro'],
     })
 
-    expect(user).toContain('List exactly 30 Portuguese lemmas')
+    expect(user).toContain('List exactly 30 European Portuguese lemmas')
     expect(user).toContain('Avoid these lemmas: gato, livro\n')
     expect(user).not.toContain('sentences')
   })
@@ -279,6 +279,29 @@ describe('the two requests', () => {
     expect(ask('pt')).toContain('never "obrigada"')
     expect(ask('de')).toContain('- Do not list articles')
     expect(ask('de')).not.toContain('obrigada')
+  })
+
+  it('asks for the Portuguese of Portugal in both requests', () => {
+    const portuguese = { ...context, targetLanguageCode: 'pt' }
+    const prompts = [
+      buildCandidateWordsPrompt({ ...portuguese, count: 30, excludeLemmas: [] }),
+      buildDailyWordsPrompt({ ...portuguese, words: [{ lemma: 'casa', pos: 'NOUN' }] }),
+    ]
+
+    for (const { system, user } of prompts) {
+      expect(system).toContain('Target language: European Portuguese.')
+      expect(system).toContain('never "ônibus"')
+      expect(user).toContain('European Portuguese')
+    }
+    const german = buildCandidateWordsPrompt({
+      ...context,
+      targetLanguageName: 'German',
+      targetLanguageCode: 'de',
+      count: 30,
+      excludeLemmas: [],
+    })
+    expect(german.system).toContain('Target language: German.')
+    expect(german.system).not.toContain('ônibus')
   })
 
   it('names the picked words when asking for their entries', () => {

@@ -2,7 +2,7 @@ import { Readable } from 'node:stream'
 import type { S3ClientConfig } from '@aws-sdk/client-s3'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { deleteAudio, listAudioObjects, objectExists, uploadAudio } from '../r2.js'
+import { buildAudioKey, deleteAudio, listAudioObjects, objectExists, uploadAudio } from '../r2.js'
 
 vi.mock('@/config/env.config.js', () => ({
   env: {
@@ -111,5 +111,22 @@ describe('uploadAudio and deleteAudio', () => {
       method: 'DELETE',
       path: '/audio/lemma/de/a.mp3',
     })
+  })
+})
+
+describe('buildAudioKey', () => {
+  const hash = '[0-9a-f]{64}'
+
+  // Audio is cached for a year, so a new voice must not reuse the keys of the old one.
+  it('puts the voice of Portugal in Portuguese keys', () => {
+    expect(buildAudioKey('lemma', 'pt', 'o gato')).toMatch(
+      new RegExp(`^audio/lemma/pt/pt-PT/${hash}\\.mp3$`),
+    )
+  })
+
+  it('leaves the keys of other languages as they were', () => {
+    expect(buildAudioKey('example', 'de', 'Hallo')).toMatch(
+      new RegExp(`^audio/example/de/${hash}\\.mp3$`),
+    )
   })
 })
