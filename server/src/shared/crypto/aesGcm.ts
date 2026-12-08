@@ -3,6 +3,7 @@ import { env } from '@/config/env.config.js'
 
 const ALGO = 'aes-256-gcm'
 const IV_LEN = 12
+const AUTH_TAG_LEN = 16
 
 function masterKey(): Buffer {
   return Buffer.from(env.MASTER_KEY, 'base64')
@@ -40,7 +41,10 @@ export function decryptSecret(blob: {
   iv: Buffer | Uint8Array
   authTag: Buffer | Uint8Array
 }): string {
-  const decipher = createDecipheriv(ALGO, masterKey(), Buffer.from(blob.iv))
+  // Without the length, GCM also accepts a shortened tag, which is far easier to forge.
+  const decipher = createDecipheriv(ALGO, masterKey(), Buffer.from(blob.iv), {
+    authTagLength: AUTH_TAG_LEN,
+  })
   decipher.setAuthTag(Buffer.from(blob.authTag))
   const decrypted = Buffer.concat([
     decipher.update(Buffer.from(blob.encryptedKey)),
