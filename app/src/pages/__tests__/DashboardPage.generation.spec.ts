@@ -314,15 +314,25 @@ describe('DashboardPage generation', () => {
       expect(mocks.generateMore).toHaveBeenLastCalledWith(5, false)
     })
 
-    it('says it is still running after giving up, even after an error', async () => {
+    it('reports the last error seen after giving up', async () => {
       const wrapper = await mountDashboard(before)
       await press(wrapper, MORE)
       mocks.getStatus.mockResolvedValue({ ...before, lastError: 'boom' })
       await poll(POLL_MAX_ATTEMPTS + 3)
 
       expect(toast).toHaveBeenCalledTimes(2)
-      expect(toast.mock.calls[1]![1]).toContain('Still generating in the background')
+      expect(toast.mock.calls[1]).toEqual(['error', 'Generation failed: boom'])
       expect(mocks.getStatus).toHaveBeenCalledTimes(POLL_MAX_ATTEMPTS + 1)
+    })
+
+    it('says it is still running after giving up without an error', async () => {
+      const wrapper = await mountDashboard(before)
+      await press(wrapper, MORE)
+      mocks.getStatus.mockResolvedValue(before)
+      await poll(POLL_MAX_ATTEMPTS + 3)
+
+      expect(toast).toHaveBeenCalledTimes(2)
+      expect(toast.mock.calls[1]![1]).toContain('Still generating in the background')
     })
 
     it.each([

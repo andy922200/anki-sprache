@@ -98,7 +98,8 @@ export const useCardsStore = defineStore('cards', {
       const card = this.CURRENT
       if (!card) return
       if (!this.practiceMode) {
-        await reviewsApi.postReview({ cardId: card.id, rating, mode, durationMs })
+        const reps = card.state?.reps ?? 0
+        await reviewsApi.postReview({ cardId: card.id, reps, rating, mode, durationMs })
       }
       this.cursor++
     },

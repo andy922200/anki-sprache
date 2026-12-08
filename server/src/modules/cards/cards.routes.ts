@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { RATE_LIMITS } from '@/config/rate-limit.config.js'
 import type { CEFR as CefrLevel, Prisma } from '@/generated/prisma/client.js'
 import { ensureCardExamples } from './cards.service.js'
+import { dueCardsCacheKey } from '@/shared/cache/dueCards.js'
 import { genderArticle } from '@/shared/languages/articles.js'
 import { generationDateFor, localDayRange } from '@/shared/time/localDay.js'
 import {
@@ -167,7 +169,8 @@ export const cardsRoutes: FastifyPluginAsyncZod = async (app) => {
       })
       const native = userSettings.nativeLanguageCode
       const target = userSettings.targetLanguageCode
-      const cacheKey = `cards:due:${userId}:${target}:${userSettings.cefrLevel}:${native}:${userSettings.maxDueCards}`
+      const variant = `${target}:${userSettings.cefrLevel}:${native}:${userSettings.maxDueCards}`
+      const cacheKey = await dueCardsCacheKey(app.redis, userId, variant)
       const cached = await app.redis.get(cacheKey)
       if (cached) {
         reply.header('X-Cache', 'HIT')
@@ -216,13 +219,15 @@ export const cardsRoutes: FastifyPluginAsyncZod = async (app) => {
         where: { userId_cardId: { userId, cardId: card.id } },
       })
 
-      const etag = `"${card.updatedAt.getTime()}-${state?.updatedAt.getTime() ?? 0}-${userSettings.cefrLevel}-${native}"`
+      // Hashed from the body: examples, translations and audio change without touching the card row.
+      const dto = toCardDto(card, state)
+      const etag = `"${createHash('sha1').update(JSON.stringify(dto)).digest('base64url')}"`
       if (req.headers['if-none-match'] === etag) {
         return reply.code(304).send(null)
       }
       reply.header('etag', etag)
 
-      return toCardDto(card, state)
+      return dto
     },
   )
 

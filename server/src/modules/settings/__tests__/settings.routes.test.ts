@@ -39,7 +39,7 @@ async function setup(current: Partial<typeof stored> = {}) {
       update: vi.fn(async ({ data }: { data: object }) => ({ ...stored, ...data })),
     },
   }
-  const redis = { keys: vi.fn(async () => []), del: vi.fn() }
+  const redis = { incr: vi.fn() }
 
   const app = Fastify()
   app.setValidatorCompiler(validatorCompiler)
@@ -53,7 +53,7 @@ async function setup(current: Partial<typeof stored> = {}) {
   })
   await app.register(settingsRoutes, { prefix: '/me/settings' })
   await app.ready()
-  return { app, prisma }
+  return { app, prisma, redis }
 }
 
 const patch = (app: Awaited<ReturnType<typeof setup>>['app'], payload: object) =>
@@ -103,5 +103,27 @@ describe('PATCH /me/settings language codes', () => {
 
     expect(res.statusCode).toBe(200)
     expect(prisma.language.findUnique).not.toHaveBeenCalled()
+  })
+})
+
+describe('PATCH /me/settings due-card cache', () => {
+  it.each<[string, object]>([
+    ['target language', { targetLanguageCode: 'en' }],
+    ['native language', { nativeLanguageCode: 'ja' }],
+    ['due cap', { maxDueCards: 20 }],
+  ])('drops it when the %s changes', async (_name, payload) => {
+    const { app, redis } = await setup()
+
+    await patch(app, payload)
+
+    expect(redis.incr).toHaveBeenCalledWith('cards:due-version:u1')
+  })
+
+  it('keeps it when nothing that shapes the list changes', async () => {
+    const { app, redis } = await setup()
+
+    await patch(app, { dailyNewCount: 8 })
+
+    expect(redis.incr).not.toHaveBeenCalled()
   })
 })

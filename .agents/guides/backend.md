@@ -26,6 +26,7 @@
 ## 既有工具必用
 
 - **FSRS 排程**：一切 `UserCardState` 更新必經 `server/src/shared/fsrs/scheduler.ts`；前端**不得**自行計算下次到期日。`elapsed_days` 已在 scheduler 內部以 `(now - last_review)` 即時計算，**不要**新增回對應的 Prisma 欄位（ts-fsrs v5 已標 `@deprecated`、v6 將移除）。
+- **複習寫入**：`POST /reviews` 對 `UserCardState` 一律有條件寫入（`updateMany` 帶讀到的 `reps`，新卡用 `createMany({ skipDuplicates: true })`），寫入筆數為 0 表示另一個請求先到：不寫 `ReviewLog`，回 200 與已存的狀態。晚到的重複請求靠前端送的 `reps`（它顯示該卡時的複習次數）：和資料庫不同**且卡片尚未到期**就同樣不寫入；已到期代表是新的一次複習，照常寫。`reps` 為選填，舊版頁面不送時照舊處理。
 - **BullMQ Queue**：新增佇列於 `shared/plugins/bullmq.plugin.ts` 註冊；生成類任務必搭 Redis 鎖避免同 `userId + date` 重複執行，一律用 `shared/lock/redisLock.ts` 的 `acquireLock()`，不要直接 `SET ... NX` 再 `DEL`：它以隨機 token 當值、工作進行中每 TTL 的三分之一續期（所以 TTL 不必涵蓋 LLM 的最壞耗時，行程當掉後最多一個 TTL 就釋放），`release()` 只刪自己持有的鎖。
 - **LLM 呼叫**：統一透過 `shared/llm/llmClient.ts` 工廠 + `retry.ts` 指數退避，prompt 放 `shared/llm/prompts/`；每次呼叫都必須寫入 `LlmUsageLog`（成功 / 失敗皆是）。
 - **逾時與重試**：每個轉接層只留一層重試，`attempts` 就是總嘗試次數（預設 3；互動式呼叫傳 1）。OpenAI / Anthropic 關掉 SDK 內建重試（`maxRetries: 0`），改在每次請求依 `attempts` 設定；Google 的 SDK 本身不重試，仍走 `retry.ts`。每次嘗試預設最多 45 秒（`shared/llm/limits.ts`），呼叫端可用 `timeoutMs` 縮短（例句補齊 25 秒，要小於前端等待的 30 秒）。每日生成依要的字數放大：`dailyWordsBudget(count)`（`prompts/dailyWords.ts`）同時給回覆上限（`maxTokens`，每字 250 token）與每次嘗試的時間（每字多 2 秒），因為單字越多，回覆越長、也越久。Anthropic 的 API 一定要設 `max_tokens`，預設 2048，回覆被它截斷（`stop_reason: 'max_tokens'`）時 adapter 丟 `LlmOutputTruncatedError`，對外是 424 `LLM_INVALID_RESPONSE`，不把半截 JSON 往下傳。TTS 每次請求 8 秒。新增呼叫外部服務的程式要設逾時，且不要在 SDK 內建重試之上再疊一層。
@@ -36,7 +37,7 @@
   - 單字音檔唸的是「冠詞 + 單字」（如 `die Stadt`、`a palavra`），冠詞來自 `shared/languages/articles.ts` 的 `genderArticle()`，與卡片 DTO 的 `article` 是同一份。
   - 例句會被 LLM 重新生成，其音檔不會去重；刪音檔或換語言時用 [setup-and-commands.md](./setup-and-commands.md) 的維護腳本清孤兒。
   - 本機 dev 與正式環境用不同 R2 bucket（設在各自的 `.env`），避免 dev 播放產生的例句音檔污染正式桶。
-- **快取**：`/cards/due` 有 60 秒 Redis 快取、`/cards/:id` 用 ETag；`POST /reviews` 成功後必須走既有的 invalidation（key 樣板 `cards:due:<userId>:*`）。
+- **快取**：`/cards/due` 有 60 秒 Redis 快取、`/cards/:id` 用 ETag；任何會改變到期清單的寫入（`POST /reviews`、生成、補例句、改語言或待複習上限）成功後，要呼叫 `shared/cache/dueCards.ts` 的 `invalidateDueCards()`：它只把該使用者的版本號加一，舊快取靠 TTL 過期，不要用 `redis.keys` 找出來刪。讀寫快取的 key 一律用 `dueCardsCacheKey()`，且要在查資料庫**之前**取得。
 
 ## 啟用與新增語言
 

@@ -37,6 +37,9 @@ async function isUserGenerationJobInFlight(
   })
 }
 
+/** Outlives the local day it counts, whatever the user's timezone. */
+const TOP_UP_COUNT_TTL_SECONDS = 2 * 24 * 60 * 60
+
 export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
   app.decorateRequest('llmRateKey', '')
   app.addHook('preHandler', app.authenticate)
@@ -331,25 +334,35 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
         throw app.httpErrors.badRequest('NO_DAILY_DECK')
       }
 
-      if (req.body.fillShortfall && (await topUpsLeft(userId, day)) === 0) {
-        throw app.httpErrors.conflict('TOP_UP_LIMIT')
+      // The top-up is taken before anything else happens, so requests arriving together cannot
+      // all find the last one free; it is handed back if nothing gets queued after all.
+      const topUp = req.body.fillShortfall ? topUpsKey(userId, day) : null
+      if (topUp) {
+        const taken = await spendQuota(app.redis, topUp, {
+          max: MAX_DAILY_TOP_UPS,
+          windowSeconds: TOP_UP_COUNT_TTL_SECONDS,
+        })
+        if (!taken.allowed) {
+          await app.redis.decr(topUp)
+          throw app.httpErrors.conflict('TOP_UP_LIMIT')
+        }
       }
-      await spendLlmQuota(req, reply, 'generate-more', LLM_QUOTAS.generateMore)
 
-      if (req.body.fillShortfall) {
-        const used = await app.redis.incr(topUpsKey(userId, day))
-        if (used === 1) await app.redis.expire(topUpsKey(userId, day), 2 * 24 * 60 * 60)
+      try {
+        await spendLlmQuota(req, reply, 'generate-more', LLM_QUOTAS.generateMore)
+        await app.redis.del(noNewWordsKey(userId))
+        const job = await app.queues.userGeneration.add('generateMoreForUser', {
+          userId,
+          generationDate: generationDate.toISOString(),
+          mode: 'ADDITIONAL',
+          count: req.body.count,
+        })
+        reply.code(202)
+        return { jobId: job.id!, status: 'queued' as const }
+      } catch (err) {
+        if (topUp) await app.redis.decr(topUp)
+        throw err
       }
-
-      await app.redis.del(noNewWordsKey(userId))
-      const job = await app.queues.userGeneration.add('generateMoreForUser', {
-        userId,
-        generationDate: generationDate.toISOString(),
-        mode: 'ADDITIONAL',
-        count: req.body.count,
-      })
-      reply.code(202)
-      return { jobId: job.id!, status: 'queued' as const }
     },
   )
 

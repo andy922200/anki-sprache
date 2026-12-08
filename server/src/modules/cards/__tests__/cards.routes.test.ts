@@ -206,3 +206,60 @@ describe('card article', () => {
     expect(card.article).toBeNull()
   })
 })
+
+describe('GET /cards/:id caching', () => {
+  const makeCard = () => ({
+    ...makeState('a').card,
+    updatedAt: new Date('2026-11-01T00:00:00Z'),
+    translations: [] as { translation: string }[],
+    examples: [
+      {
+        id: 'e1',
+        text: 'Das Haus ist alt.',
+        audioUrl: null as string | null,
+        orderIndex: 0,
+        translations: [] as { translation: string }[],
+      },
+    ],
+  })
+
+  async function setupCard() {
+    const card = makeCard()
+    const { app, prisma } = await setup()
+    Object.assign(prisma, { vocabularyCard: { findUnique: vi.fn(async () => card) } })
+    Object.assign(prisma.userCardState, { findUnique: vi.fn(async () => null) })
+    const get = (etag?: string) =>
+      app.inject({
+        method: 'GET',
+        url: '/cards/a',
+        headers: etag ? { 'if-none-match': etag } : {},
+      })
+    return { card, get }
+  }
+
+  it('answers 304 while the response would be the same', async () => {
+    const { get } = await setupCard()
+
+    const first = await get()
+    const second = await get(String(first.headers.etag))
+
+    expect(second.statusCode).toBe(304)
+  })
+
+  // None of these writes touches VocabularyCard.updatedAt.
+  it.each<[string, (card: ReturnType<typeof makeCard>) => void]>([
+    ['a new example', (c) => c.examples.push({ ...c.examples[0]!, id: 'e2', orderIndex: 1 })],
+    ['an example translation', (c) => c.examples[0]!.translations.push({ translation: 'old' })],
+    ['example audio', (c) => Object.assign(c.examples[0]!, { audioUrl: 'https://a.test/e.mp3' })],
+    ['a card translation', (c) => c.translations.push({ translation: 'house' })],
+  ])('sends the card again after it gains %s', async (_name, change) => {
+    const { card, get } = await setupCard()
+    const first = await get()
+
+    change(card)
+    const second = await get(String(first.headers.etag))
+
+    expect(second.statusCode).toBe(200)
+    expect(second.headers.etag).not.toBe(first.headers.etag)
+  })
+})

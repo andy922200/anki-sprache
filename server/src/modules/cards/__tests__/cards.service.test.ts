@@ -74,7 +74,7 @@ function setup(opts: { translations?: string[]; examples?: FakeExample[] }) {
     set: vi.fn(async () => 'OK'),
     eval: vi.fn(async () => 1),
     del: vi.fn(),
-    keys: vi.fn(async () => []),
+    incr: vi.fn(),
   }
   const run = () =>
     ensureCardExamples(prisma as unknown as PrismaClient, redis as unknown as Redis, 'u1', 'c1')
@@ -118,6 +118,7 @@ describe('ensureCardExamples', () => {
     expect(created).toHaveLength(2)
     expect(created[0]).toMatchObject({ data: { cefrLevel: 'B1', orderIndex: 0 } })
     expect(usage).toEqual([expect.objectContaining({ success: true })])
+    expect(redis.incr).toHaveBeenCalledWith('cards:due-version:u1')
     expectLockReleased(redis, 'lock:ensure-examples:c1:B1:en')
   })
 
