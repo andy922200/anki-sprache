@@ -1,3 +1,10 @@
 packages:
   - app
   - server
+
+# Versions forced past what the parent package asks for, because no release of the parent
+# accepts a fixed one yet (security advisories). Drop each once the parent catches up.
+overrides:
+  '@prisma/config>effect': ~3.22.5
+  'js-beautify>glob': ^14.0.7
+  'editorconfig>minimatch': ^11.0.10

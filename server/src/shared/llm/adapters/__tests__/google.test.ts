@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { toLlmRequestError } from '../../errors.js'
 import { createGoogleAdapter } from '../google.js'
 
 // 用真正的 Google SDK，只替換網路層
@@ -45,6 +46,47 @@ describe('Google adapter', () => {
     const result = await adapter().complete({ system: 'sys', user: 'usr' })
 
     expect(result).toEqual({ content: '{"a":1}', promptTokens: 5, completionTokens: 6 })
+  })
+
+  it('asks the chosen model for a JSON reply with the key of the user', async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond(200, { candidates: [{ content: { role: 'model', parts: [{ text: '{}' }] } }] }),
+    )
+
+    await adapter().complete({ system: 'sys', user: 'usr' })
+
+    const request = new Request(...fetchMock.mock.calls[0]!)
+    expect(request.url).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent',
+    )
+    expect(request.headers.get('x-goog-api-key')).toBe('test-key')
+    expect(await request.json()).toMatchObject({
+      contents: [{ role: 'user', parts: [{ text: 'usr' }] }],
+      systemInstruction: { parts: [{ text: 'sys' }] },
+      generationConfig: { temperature: 0.5, responseMimeType: 'application/json' },
+    })
+  })
+
+  it.each([
+    [401, 'LLM_API_KEY_INVALID'],
+    [429, 'LLM_RATE_LIMITED'],
+  ])('reports a %i from Google as %s', async (status, code) => {
+    fetchMock.mockResolvedValueOnce(respond(status, { error: { code: status, message: 'no' } }))
+
+    const failure = await adapter()
+      .complete({ system: 's', user: 'u', attempts: 1 })
+      .catch((err: unknown) => toLlmRequestError(err))
+
+    expect(failure).toMatchObject({ message: code })
+  })
+
+  it.each([
+    ['the prompt is blocked', { promptFeedback: { blockReason: 'SAFETY' } }],
+    ['the reply is blocked', { candidates: [{ finishReason: 'SAFETY' }] }],
+  ])('fails instead of returning an empty reply when %s', async (_case, body) => {
+    fetchMock.mockResolvedValueOnce(respond(200, body))
+
+    await expect(adapter().complete({ system: 's', user: 'u' })).rejects.toThrow('SAFETY')
   })
 
   it('tries 3 times in total on a persistent 503', async () => {

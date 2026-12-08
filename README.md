@@ -138,7 +138,7 @@ Access Token 只存在記憶體、Refresh Token 僅存 httpOnly cookie，使用�
 合併到 `master` 後，[`release.yml`](./.github/workflows/release.yml) 依上一個 tag 之後的 commit 決定版號：有 `feat` 升中版號，只有 `fix` / `perf` 升小版號，都沒有就不發版。要發版時，它會等部署與檢查都成功，再把版號寫進三個 `package.json`、在 `master` 加一個版號 commit、打 tag，並用**發版 PR 的描述**原文建立 Release（描述留空則由 GitHub 自動列出 PR）。
 
 - 版號與 tag 不用手動改。大版號例外：自行打 `v2.0.0`，之後從它往上算。
-- 版號 commit 推到 `master` 後，會把 `dev` 快轉到同一個 commit；`dev` 這段期間已有新 commit 就略過（該次 run 顯示警告，不影響下次合併）。發版後本機的 `dev` 記得 `git pull`。
+- `dev` 也會得到一個內容相同的版號 commit（不帶入 `master` 的合併 commit），發版後本機的 `dev` 記得 `git pull`。寫入失敗時該次 run 顯示警告，Release 照常建立，下次發版會補上。
 - 部署或檢查失敗時不發版；之後的合併即使沒改到那一邊也不會發版，直到它最新一次執行成功。修好並重跑成功後，到 Actions 重跑 `release`。
 
 一次性設定：

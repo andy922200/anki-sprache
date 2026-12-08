@@ -86,10 +86,27 @@ describe('cards store', () => {
 
       expect(api.postReview).toHaveBeenCalledWith({
         cardId: 'a',
+        reps: 0,
         rating: 'GOOD',
         mode: 'FLIP',
         durationMs: 1500,
       })
+    })
+
+    it('says how many reviews the card had when it was shown', async () => {
+      const state = {
+        due: '2026-12-08T00:00:00.000Z',
+        state: 'REVIEW',
+        reps: 4,
+        lapses: 0,
+      } as const
+      api.getDue.mockResolvedValue([{ ...card('a'), state }])
+      const cards = useCardsStore()
+      await cards.loadDue()
+
+      await cards.submitReview('GOOD', 'FLIP', 1500)
+
+      expect(api.postReview).toHaveBeenCalledWith(expect.objectContaining({ reps: 4 }))
     })
 
     it('passes a null duration through unchanged', async () => {

@@ -3,6 +3,8 @@ import type { FsrsRating, ReviewMode, LogbookPage } from '@/types/domain'
 
 export interface SubmitReviewInput {
   cardId: string
+  /** The card's review count as shown, so the server can tell a resent rating from a new one. */
+  reps: number
   rating: FsrsRating
   mode: ReviewMode
   /** null when the duration is not trustworthy (e.g. card left idle). */

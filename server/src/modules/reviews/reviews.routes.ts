@@ -2,6 +2,7 @@ import { MAX_REVIEW_DURATION_MS } from '@/config/limits.config.js'
 import { RATE_LIMITS } from '@/config/rate-limit.config.js'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
+import { invalidateDueCards } from '@/shared/cache/dueCards.js'
 import { scheduleReview } from '@/shared/fsrs/scheduler.js'
 import { fsrsRatingSchema, fsrsStateSchema, reviewModeSchema } from '@/shared/schemas/enums.js'
 
@@ -33,6 +34,18 @@ const logEntryDto = z.object({
   stateAfter: fsrsStateSchema,
 })
 
+/**
+ * Whether a rating was given to a state the card has already left: it was saved from another tab,
+ * or by the first try of a request that timed out. Once the card is due again, rating it is a new
+ * review even from a page that has not heard of the last one.
+ */
+function isRepeatedReview(
+  current: { reps: number; due: Date },
+  seenReps: number | undefined,
+): boolean {
+  return seenReps !== undefined && current.reps !== seenReps && current.due > new Date()
+}
+
 export const reviewsRoutes: FastifyPluginAsyncZod = async (app) => {
   app.addHook('preHandler', app.authenticate)
 
@@ -43,6 +56,8 @@ export const reviewsRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         body: z.object({
           cardId: z.string(),
+          /** The card's review count as the client showed it; pages loaded before it send none. */
+          reps: z.number().int().min(0).optional(),
           rating: fsrsRatingSchema,
           mode: reviewModeSchema,
           durationMs: z.number().int().min(0).max(MAX_REVIEW_DURATION_MS).nullable(),
@@ -52,7 +67,7 @@ export const reviewsRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const userId = req.user!.userId
-      const { cardId, rating, mode, durationMs } = req.body
+      const { cardId, reps, rating, mode, durationMs } = req.body
 
       const card = await app.prisma.vocabularyCard.findUnique({ where: { id: cardId } })
       if (!card) throw app.httpErrors.notFound('Card not found')
@@ -64,18 +79,23 @@ export const reviewsRoutes: FastifyPluginAsyncZod = async (app) => {
       const { nextState, snapshot } = scheduleReview(current, rating)
 
       const saved = await app.prisma.$transaction(async (tx) => {
-        const state = current
-          ? await tx.userCardState.update({
-              where: { id: current.id },
+        // A repeat writes nothing and is answered like the review that was saved.
+        if (current && isRepeatedReview(current, reps)) return current
+        // Written only while the card is still as it was read: of two requests for the same card
+        // at once, one counts and the other changes nothing and answers with what was saved.
+        const { count } = current
+          ? await tx.userCardState.updateMany({
+              where: { id: current.id, reps: current.reps },
               data: { ...nextState },
             })
-          : await tx.userCardState.create({
-              data: {
-                userId,
-                cardId,
-                ...nextState,
-              },
+          : await tx.userCardState.createMany({
+              data: { userId, cardId, ...nextState },
+              skipDuplicates: true,
             })
+        const state = await tx.userCardState.findUniqueOrThrow({
+          where: { userId_cardId: { userId, cardId } },
+        })
+        if (count === 0) return state
         await tx.reviewLog.create({
           data: {
             userId,
@@ -95,10 +115,7 @@ export const reviewsRoutes: FastifyPluginAsyncZod = async (app) => {
         return state
       })
 
-      // invalidate due-card cache
-      const pattern = `cards:due:${userId}:*`
-      const keys = await app.redis.keys(pattern)
-      if (keys.length) await app.redis.del(...keys)
+      await invalidateDueCards(app.redis, userId)
 
       const nextDueInMinutes = Math.max(0, Math.round((saved.due.getTime() - Date.now()) / 60000))
 

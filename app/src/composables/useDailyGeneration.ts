@@ -202,6 +202,8 @@ export function useDailyGeneration({
           }
       } else if (result.kind === 'noNewWords') {
         alreadyHadWords = result.words
+      } else if (result.lastError) {
+        ui.toast('error', t('dashboard.generationFailed', { error: result.lastError }))
       } else {
         ui.toast('info', t('dashboard.generationStillRunning'))
       }
