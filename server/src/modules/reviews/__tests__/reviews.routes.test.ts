@@ -89,11 +89,11 @@ async function setup(initial: StateRow | null = null) {
   return { app, tx, states }
 }
 
-const post = (app: Awaited<ReturnType<typeof setup>>['app'], durationMs: unknown) =>
+const post = (app: Awaited<ReturnType<typeof setup>>['app'], durationMs: unknown, reps?: number) =>
   app.inject({
     method: 'POST',
     url: '/reviews',
-    payload: { cardId: 'c1', rating: 'GOOD', mode: 'FLIP', durationMs },
+    payload: { cardId: 'c1', rating: 'GOOD', mode: 'FLIP', durationMs, reps },
   })
 
 describe('POST /reviews durationMs', () => {
@@ -152,5 +152,53 @@ describe('two reviews of the same card at once', () => {
     expect(late.statusCode).toBe(200)
     expect(tx.reviewLog.create).toHaveBeenCalledTimes(1)
     expect(late.json().state).toEqual(other!.json().state)
+  })
+})
+
+// A client says how many reviews the card had when it showed it.
+describe('a rating of a card that has been reviewed since the client loaded it', () => {
+  const inAnHour = () => new Date(Date.now() + 60 * 60000)
+  const anHourAgo = () => new Date(Date.now() - 60 * 60000)
+
+  it.each([
+    ['a card under review', LEARNING_STATE, 1],
+    ['a card without a state yet', null, 0],
+  ])('is not counted again when the same rating of %s is resent', async (_case, initial, reps) => {
+    const { app, tx } = await setup(initial)
+
+    const first = await post(app, 1000, reps)
+    const again = await post(app, 2000, reps)
+
+    expect(again.statusCode).toBe(200)
+    expect(tx.reviewLog.create).toHaveBeenCalledTimes(1)
+    expect(again.json().state).toEqual(first.json().state)
+  })
+
+  it('leaves the schedule as the other review set it', async () => {
+    const { app, tx, states } = await setup({ ...LEARNING_STATE, reps: 3, due: inAnHour() })
+
+    const res = await post(app, 1000, 2)
+
+    expect(res.json().state.reps).toBe(3)
+    expect(states.updateMany).not.toHaveBeenCalled()
+    expect(tx.reviewLog.create).not.toHaveBeenCalled()
+  })
+
+  // A tab left open for days: by then the card is due again and this really is another review.
+  it('is counted once the card is due again', async () => {
+    const { app, tx } = await setup({ ...LEARNING_STATE, reps: 3, due: anHourAgo() })
+
+    const res = await post(app, 1000, 2)
+
+    expect(res.json().state.reps).toBe(4)
+    expect(tx.reviewLog.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('is counted when the client sends no count, as older pages do', async () => {
+    const { app, tx } = await setup({ ...LEARNING_STATE, reps: 3, due: inAnHour() })
+
+    await post(app, 1000)
+
+    expect(tx.reviewLog.create).toHaveBeenCalledTimes(1)
   })
 })
