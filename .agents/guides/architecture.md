@@ -32,7 +32,7 @@
 | 音檔 | Google Cloud Text-to-Speech（REST）、Cloudflare R2（經 `@aws-sdk/client-s3`） |
 | 安全 | `@fastify/helmet`、`@fastify/cors` 11、`@fastify/rate-limit`、`@fastify/cookie`、AES-256-GCM |
 | 風格 / Lint | ESLint 10 + Prettier 3.8（前端）、Biome 2（後端）、EditorConfig |
-| 測試 | Vitest 4、happy-dom 21（前端）|
+| 測試 | Vitest 5、happy-dom 21（前端）|
 | 容器 | Docker Compose（dev：postgres + redis） |
 
 ## 目錄結構速覽

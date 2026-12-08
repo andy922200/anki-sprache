@@ -8,8 +8,8 @@
 
 | Workspace | 框架 | 環境 | 設定 |
 |---|---|---|---|
-| `app` | Vitest 4 | `happy-dom` 21 | `app/vite.config.ts` 的 `test` 區塊，`globals: true` |
-| `server` | Vitest 4 | Node.js（預設） | `server/vitest.config.ts`，只設 `@` → `./src` 的 alias |
+| `app` | Vitest 5 | `happy-dom` 21 | `app/vite.config.ts` 的 `test` 區塊，`globals: true` |
+| `server` | Vitest 5 | Node.js（預設） | `server/vitest.config.ts`，只設 `@` → `./src` 的 alias |
 
 ## 指令
 
