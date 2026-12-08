@@ -26,7 +26,7 @@
 
 - `linter.rules.recommended: true`，僅關閉 `style.noNonNullAssertion`（Fastify `auth.plugin.ts` 註冊 `authenticate` 後 `req.user!.userId` 是專案 idiom，TS 無法跨 hook 推導）
 - formatter 設定**鏡射**根 `.prettierrc`：`quoteStyle: single`、`semicolons: asNeeded`、`trailingCommas: all`、`arrowParentheses: always`、`indentWidth: 2`、`lineWidth: 100`、`lineEnding: lf`
-- `files.includes`：`src/**/*.ts`、`prisma/**/*.ts`，並排除 `src/generated`、`dist`、`node_modules`、`prisma/migrations`
+- `files.includes`：`src/**/*.ts`、`prisma/**/*.ts`、`scripts/**/*.ts`，並排除 `src/generated`、`dist`、`node_modules`、`prisma/migrations`
 - 注意：Biome 的折行 heuristic 與 Prettier 在邊界長度的處理略有差異，少數陳述式格式可能會被 Biome 重排，這是預期行為
 
 **Prettier**（`.prettierrc`，僅作用於 `app/`）：

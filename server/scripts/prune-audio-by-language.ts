@@ -68,9 +68,7 @@ async function main() {
   }
 
   if (!CONFIRM) {
-    console.log(
-      `Would delete ${matched.length} object(s). Re-run with --confirm to execute.`,
-    )
+    console.log(`Would delete ${matched.length} object(s). Re-run with --confirm to execute.`)
     return
   }
   if (matched.length === 0) {
