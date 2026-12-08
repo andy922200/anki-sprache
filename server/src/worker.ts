@@ -4,6 +4,7 @@ import { Redis } from 'ioredis'
 import pino from 'pino'
 import { PrismaClient } from './generated/prisma/client.js'
 import { env, isDev } from './config/env.config.js'
+import { closeWithin, SHUTDOWN_DEADLINE_MS } from './shared/process/shutdown.js'
 import { JOB_DEFAULTS, QUEUE_NAMES } from './shared/plugins/bullmq.plugin.js'
 import {
   isAutomaticRetryPending,
@@ -160,15 +161,21 @@ async function main() {
   for (const sig of ['SIGINT', 'SIGTERM'] as const) {
     process.on(sig, async () => {
       log.info(`Received ${sig}, shutting down workers`)
-      await Promise.all([
-        userGenerationWorker.close(),
-        fanoutWorker.close(),
-        userGenerationQueue.close(),
-        fanoutQueue.close(),
-      ])
-      await prisma.$disconnect()
-      await redis.quit()
-      process.exit(0)
+      const exitCode = await closeWithin(
+        async () => {
+          await Promise.all([
+            userGenerationWorker.close(),
+            fanoutWorker.close(),
+            userGenerationQueue.close(),
+            fanoutQueue.close(),
+          ])
+          await prisma.$disconnect()
+          await redis.quit()
+        },
+        SHUTDOWN_DEADLINE_MS,
+        (err) => log.error({ err }, 'shutdown did not finish cleanly'),
+      )
+      process.exit(exitCode)
     })
   }
 }
