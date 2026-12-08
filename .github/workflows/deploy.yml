@@ -9,6 +9,7 @@ on:
       - Dockerfile.worker
       - pnpm-lock.yaml
       - deploy/compose.yml
+      - deploy/backup.sh
       - .github/workflows/deploy.yml
       - .github/workflows/server-check.yml
   workflow_dispatch:

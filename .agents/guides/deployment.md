@@ -17,7 +17,7 @@
 - `Dockerfile.server` / `Dockerfile.worker` 的 `prisma generate` 需帶佔位的 `DATABASE_URL`（`prisma.config.ts` 載入時就要求該變數），否則在沒有注入環境變數的建置環境會失敗。
 - `server` 容器啟動時會自動跑 `prisma migrate deploy` 與 `prisma/seed.ts`；seed 內有 `Language` 表 count 守衛，只會在全新 DB 插入種子資料，既有資料不會被覆寫。所以新增或停用語言不能只改 seed，既有資料庫需要另寫 migration。
 - `deploy` job 在 `docker compose pull` 之前必須先跑 `backup.sh`，且備份失敗要擋住佈署（勿加 `continue-on-error`、勿把備份挪到佈署之後）。
-- `compose.yml` 與 `backup.sh` 由 `.github/workflows/deploy.yml` 在每次佈署時覆蓋到 VM（`backup.sh` 先傳成暫存檔再 `mv`，避免 cron 正在執行時被就地改寫）；`deploy/.env`、`app.env`、`backup.env` 只存在 VM，不進 repo。
+- `compose.yml` 與 `backup.sh` 由 `.github/workflows/deploy.yml` 在每次佈署時覆蓋到 VM（`backup.sh` 先傳成暫存檔再 `mv`，避免 cron 正在執行時被就地改寫）；複製到 VM 的檔案都要列在 `deploy.yml` 的 `paths`（`deployWorkflow.test.ts` 把關），否則只改它不會佈署；`deploy/.env`、`app.env`、`backup.env` 只存在 VM，不進 repo。
 
 ## 環境變數
 
