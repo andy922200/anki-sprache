@@ -50,9 +50,8 @@ const {
   isAutomaticRetryPending,
   NoNewWordsError,
 } = await import('../generation.service.js')
-const { MAX_LEARNED_WORDS_TO_AVOID, MAX_LEARNED_WORDS_SHOWN } = await import(
-  '@/config/limits.config.js'
-)
+const { MAX_LEARNED_WORDS_TO_AVOID, MAX_LEARNED_WORDS_SHOWN, MAX_REJECTED_WORDS_TO_AVOID } =
+  await import('@/config/limits.config.js')
 
 // The lemma of each card the user already has, by id.
 const LEMMA_OF: Record<string, string> = { learned: 'livro', 'removed-bom': 'bom' }
@@ -128,14 +127,32 @@ function setup(
     },
     $transaction: vi.fn(async (cb: (t: typeof tx) => Promise<void>) => cb(tx)),
   }
+  // Keeps what is written, so a later run reads it back the way Redis would order it.
+  const sortedSets = new Map<string, Map<string, number>>()
   const redis = {
     set: vi.fn(async () => 'OK'),
     eval: vi.fn(async () => 1),
     del: vi.fn(),
     incr: vi.fn(),
-    smembers: vi.fn(async () => recentlyRejected),
-    sadd: vi.fn(),
+    zadd: vi.fn(async (key: string, ...pairs: (string | number)[]) => {
+      const scores = sortedSets.get(key) ?? new Map<string, number>()
+      for (let i = 0; i < pairs.length; i += 2) scores.set(String(pairs[i + 1]), Number(pairs[i]))
+      sortedSets.set(key, scores)
+    }),
+    zrange: vi.fn(async (key: string, start: number, stop: number, _order: 'REV') =>
+      [...(sortedSets.get(key) ?? [])]
+        .sort((a, b) => b[1] - a[1])
+        .slice(start, stop + 1)
+        .map(([member]) => member),
+    ),
     expire: vi.fn(),
+  }
+  // Words turned down before this run, newest first.
+  if (recentlyRejected.length) {
+    sortedSets.set(
+      'gen:recent-rejected-lemmas:u1',
+      new Map(recentlyRejected.map((lemma, i) => [lemma, -i])),
+    )
   }
   const db = prisma as unknown as PrismaClient
   const cache = redis as unknown as Redis
@@ -145,6 +162,9 @@ function setup(
     usage,
     logged,
     redis,
+    rememberedRejections: () => [
+      ...(sortedSets.get('gen:recent-rejected-lemmas:u1')?.keys() ?? []),
+    ],
     tx,
     daily: (options: { replace?: boolean; date?: Date } = {}) =>
       generateForUser(db, cache, {
@@ -251,6 +271,27 @@ describe('generateForUser', () => {
     await daily()
 
     expect(prompts[0]!.user).toContain('Avoid these lemmas: livro, comer')
+  })
+
+  it('avoids the latest rejected words when more are remembered than the prompt takes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const older = Array.from({ length: MAX_REJECTED_WORDS_TO_AVOID }, (_, i) => `older-${i}`)
+    const owned = [...older, 'newest']
+    for (const lemma of owned) EXISTING[lemma] = 'learned'
+    const { daily } = setup()
+
+    script = [older, []]
+    await expect(daily()).rejects.toBeInstanceOf(NoNewWordsError)
+    vi.advanceTimersByTime(1000)
+    script = [['newest'], []]
+    await expect(daily()).rejects.toBeInstanceOf(NoNewWordsError)
+    prompts.length = 0
+    script = [['casa', 'sol']]
+    await daily()
+
+    expect(listRequests()[0]!.user).toContain('newest')
+    for (const lemma of owned) delete EXISTING[lemma]
+    vi.useRealTimers()
   })
 
   it('never re-picks the cards a forced regenerate replaces, even if the LLM returns them', async () => {
@@ -367,26 +408,26 @@ describe('generateForUser', () => {
     const owned = Array.from({ length: MAX_LEARNED_WORDS_SHOWN + 4 }, (_, i) => `owned-${i}`)
     for (const lemma of owned) EXISTING[lemma] = 'learned'
     script = [owned, []]
-    const { daily, redis } = setup()
+    const { daily, rememberedRejections } = setup()
 
     const err = await daily().catch((e: unknown) => e)
     expect(err).toBeInstanceOf(NoNewWordsError)
     expect((err as InstanceType<typeof NoNewWordsError>).rejectedLemmas).toEqual(
       owned.slice(0, MAX_LEARNED_WORDS_SHOWN),
     )
-    expect(redis.sadd).toHaveBeenCalledWith('gen:rejected-lemmas:u1', ...owned)
+    expect(rememberedRejections()).toEqual(owned)
     for (const lemma of owned) delete EXISTING[lemma]
   })
 
   it('reports the rejected lemmas when the deck still comes up short', async () => {
     script = [['livro', 'casa'], ['livro']]
-    const { daily, redis } = setup()
+    const { daily, rememberedRejections } = setup()
     const result = await daily()
 
     expect(result.cardIds).toEqual(['new-casa'])
     expect(result.rejectedLemmas).toEqual(['livro'])
     expect(result.short).toBe(true)
-    expect(redis.sadd).toHaveBeenCalledWith('gen:rejected-lemmas:u1', 'livro')
+    expect(rememberedRejections()).toEqual(['livro'])
   })
 
   it('reports no rejected lemmas when the deck is full', async () => {

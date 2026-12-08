@@ -69,17 +69,19 @@ export const noNewWordsKey = (userId: string) => `gen:no-new-words:${userId}`
 
 const REJECTED_LEMMAS_TTL_SECONDS = 24 * 60 * 60
 const SHORT_STREAK_TTL_SECONDS = 7 * 24 * 60 * 60
-const rejectedLemmasKey = (userId: string) => `gen:rejected-lemmas:${userId}`
+/** A sorted set scored by when each word was turned down. */
+const rejectedLemmasKey = (userId: string) => `gen:recent-rejected-lemmas:${userId}`
 export const shortStreakKey = (userId: string) => `gen:short-streak:${userId}`
 
 /** Lemmas turned down recently, so a fresh request doesn't pay to hear them again. */
 async function recentRejectedLemmas(redis: Redis, userId: string): Promise<string[]> {
-  return (await redis.smembers(rejectedLemmasKey(userId))).slice(0, MAX_REJECTED_WORDS_TO_AVOID)
+  return redis.zrange(rejectedLemmasKey(userId), 0, MAX_REJECTED_WORDS_TO_AVOID - 1, 'REV')
 }
 
 async function rememberRejectedLemmas(redis: Redis, userId: string, lemmas: string[]) {
   if (!lemmas.length) return
-  await redis.sadd(rejectedLemmasKey(userId), ...lemmas)
+  const now = Date.now()
+  await redis.zadd(rejectedLemmasKey(userId), ...lemmas.flatMap((lemma) => [now, lemma]))
   await redis.expire(rejectedLemmasKey(userId), REJECTED_LEMMAS_TTL_SECONDS)
 }
 
