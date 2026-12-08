@@ -14,6 +14,7 @@ vi.mock('@/config/env.config.js', () => ({
 }))
 
 const {
+  deleteExpiredRefreshTokens,
   hashRefreshToken,
   revokeRefreshToken,
   rotateRefreshToken,
@@ -37,7 +38,7 @@ function setup() {
   const rows: TokenRow[] = []
   let nextId = 1
   const add = (token: string, expiresAt: Date) => {
-    const row = {
+    const row: TokenRow = {
       id: `t${nextId++}`,
       userId: user.id,
       tokenHash: hashRefreshToken(token),
@@ -68,6 +69,11 @@ function setup() {
           return { count: hit.length }
         },
       ),
+      deleteMany: vi.fn(async ({ where }: { where: { expiresAt: { lt: Date } } }) => {
+        const gone = rows.filter((r) => r.expiresAt < where.expiresAt.lt)
+        for (const row of gone) rows.splice(rows.indexOf(row), 1)
+        return { count: gone.length }
+      }),
       create: vi.fn(async ({ data }: { data: Omit<TokenRow, 'id' | 'revokedAt'> }) => {
         const row = { id: `t${nextId++}`, revokedAt: null, ...data }
         rows.push(row)
@@ -83,7 +89,7 @@ function setup() {
     add(token, expiresAt)
     return token
   }
-  return { rows, prisma, db: prisma as unknown as PrismaClient, issue }
+  return { rows, prisma, db: prisma as unknown as PrismaClient, add, issue }
 }
 
 describe('rotateRefreshToken', () => {
@@ -137,6 +143,23 @@ describe('refresh token failures', () => {
     prisma.refreshToken.findUnique.mockRejectedValue(outage)
 
     await expect(rotateRefreshToken(db, token)).rejects.toBe(outage)
+  })
+})
+
+describe('deleteExpiredRefreshTokens', () => {
+  it('removes expired tokens, revoked or not, and keeps the rest', async () => {
+    const { rows, db, add } = setup()
+    const now = new Date('2026-12-09T00:00:00Z')
+    const past = new Date('2026-12-08T23:59:59Z')
+    const later = new Date('2026-12-09T00:00:01Z')
+    add('expired', past)
+    Object.assign(add('expired-and-revoked', past), { revokedAt: past })
+    const live = add('live', later)
+    const revoked = Object.assign(add('revoked', later), { revokedAt: past })
+
+    await expect(deleteExpiredRefreshTokens(db, now)).resolves.toBe(2)
+
+    expect(rows.map((r) => r.id)).toEqual([live.id, revoked.id])
   })
 })
 

@@ -9,6 +9,7 @@
     "includes": [
       "src/**/*.ts",
       "prisma/**/*.ts",
+      "scripts/**/*.ts",
       "!src/generated",
       "!dist",
       "!node_modules",

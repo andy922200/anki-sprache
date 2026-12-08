@@ -152,8 +152,12 @@ async function main() {
 
   const llm = buildAdapter(PROVIDER as LlmProvider, API_KEY, MODEL)
 
-  const resolved: { id: string; lemma: string; gender: 'MASCULINE' | 'FEMININE'; audioUrl: string | null }[] =
-    []
+  const resolved: {
+    id: string
+    lemma: string
+    gender: 'MASCULINE' | 'FEMININE'
+    audioUrl: string | null
+  }[] = []
   const unresolved: string[] = []
 
   for (let i = 0; i < cards.length; i += BATCH_SIZE) {
@@ -161,7 +165,10 @@ async function main() {
     console.log(`Classifying ${i + 1}-${i + batch.length} of ${cards.length} ...`)
     let byLemma: Map<string, 'MASCULINE' | 'FEMININE'>
     try {
-      byLemma = await classifyBatch(llm, batch.map((c) => c.lemma))
+      byLemma = await classifyBatch(
+        llm,
+        batch.map((c) => c.lemma),
+      )
     } catch (err) {
       console.error(`  batch failed: ${err instanceof Error ? err.message : String(err)}`)
       for (const c of batch) unresolved.push(c.lemma)
@@ -217,7 +224,9 @@ async function main() {
     if (RESYNTH_AUDIO && r.audioUrl) audioCleared++
     if (updated % 25 === 0) console.log(`  ... ${updated}/${resolved.length}`)
   }
-  console.log(`Done. updated=${updated}, audioCleared=${audioCleared}, unresolved=${unresolved.length}`)
+  console.log(
+    `Done. updated=${updated}, audioCleared=${audioCleared}, unresolved=${unresolved.length}`,
+  )
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   const logPath = pathResolve(process.cwd(), `backfill-pt-gender-${stamp}.json`)

@@ -14,11 +14,7 @@ import { writeFileSync } from 'node:fs'
 import { resolve as pathResolve } from 'node:path'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient } from '../src/generated/prisma/client.js'
-import {
-  deleteAudio,
-  extractKeyFromUrl,
-  listAudioObjects,
-} from '../src/shared/storage/r2.js'
+import { deleteAudio, extractKeyFromUrl, listAudioObjects } from '../src/shared/storage/r2.js'
 
 const argv = new Set(process.argv.slice(2))
 const VERBOSE = argv.has('--verbose')

@@ -17,8 +17,7 @@ export function createAnthropicAdapter(apiKey: string, model = 'claude-sonnet-4-
         {
           model,
           max_tokens: input.maxTokens ?? DEFAULT_MAX_TOKENS,
-          temperature: 0.5,
-          system: input.system + '\n\nAlways respond with a single JSON object and no prose.',
+          system: `${input.system}\n\nAlways respond with a single JSON object and no prose.`,
           messages: [{ role: 'user', content: input.user }],
         },
         {

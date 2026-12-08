@@ -10,7 +10,7 @@ const maskedKeyDto = z.object({
 })
 
 export const llmKeysRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.addHook('preHandler', app.authenticate)
+  app.addHook('onRequest', app.authenticate)
 
   app.get('/', { schema: { response: { 200: z.array(maskedKeyDto) } } }, async (req) => {
     const rows = await app.prisma.llmApiKey.findMany({

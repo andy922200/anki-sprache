@@ -44,11 +44,12 @@ describe('Anthropic adapter', () => {
     expect(result).toEqual({ content: '{"words":[]}', promptTokens: 11, completionTokens: 22 })
     const [url, init] = fetchMock.mock.calls[0] ?? []
     expect(String(url)).toBe('https://api.anthropic.com/v1/messages')
-    expect(new Headers(init?.headers).get('x-api-key')).toBe('test-key')
+    const headers = new Headers(init?.headers)
+    expect(headers.get('authorization')).toBe('Bearer test-key')
+    expect(headers.get('anthropic-version')).toBe('2026-10-21')
     expect(JSON.parse(String(init?.body))).toEqual({
       model: 'claude-test',
       max_tokens: 2048,
-      temperature: 0.5,
       system: 'sys\n\nAlways respond with a single JSON object and no prose.',
       messages: [{ role: 'user', content: 'usr' }],
     })

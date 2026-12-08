@@ -42,7 +42,7 @@ const TOP_UP_COUNT_TTL_SECONDS = 2 * 24 * 60 * 60
 
 export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
   app.decorateRequest('llmRateKey', '')
-  app.addHook('preHandler', app.authenticate)
+  app.addHook('onRequest', app.authenticate)
 
   const topUpsKey = (userId: string, day: string) => `gen:top-ups:${userId}:${day}`
   const topUpsLeft = async (userId: string, day: string) =>

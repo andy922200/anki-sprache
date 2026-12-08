@@ -16,6 +16,7 @@
 - 一張都湊不到須丟 `NoNewWordsError` 且**不寫空的今日記錄**（否則今天會被誤判為已完成）；worker 以 `UnrecoverableError` 不自動重試。
 - 避開清單：候選清單那次請求的 `Avoid these lemmas` 帶最近被拒的字（Redis，最多 `MAX_REJECTED_WORDS_TO_AVOID`）與使用者在目標語言已有的字（最新的優先，最多 `MAX_LEARNED_WORDS_TO_AVOID`）。它只用來減少浪費的候選字，把關靠資料庫比對。
 - 回報給頁面的被拒字最多 `MAX_LEARNED_WORDS_SHOWN` 個（確認框會全部列出），Redis 仍記全部。
+- 每小時的 fan-out 用 BullMQ Job Scheduler `daily-fanout` 註冊（`scheduleDailyFanout()`）。排程存在 Redis、跨部署保留，所以 worker 啟動時會移掉該佇列上的其他排程；改排程 id 不必另外清理。
 - 每日自動排程（fan-out）排的工作帶 `automatic: true`，並有 3 次重試、指數退避（5 分鐘起）。自動工作遇到「LLM 只回已有的字」時，前幾次直接重試；只有最後一次失敗才記連續湊不滿與 `gen:no-new-words`。使用者按鈕觸發的工作不這樣重試（`isAutomaticRetryPending()`），由頁面詢問。
 - 佇列選項（重試、清理完成的工作）集中在 `bullmq.plugin.ts` 的 `JOB_DEFAULTS`，API 與 worker 建立同名佇列時都要用，否則 worker 排的工作沒有重試、完成的也不清（Redis 為 noeviction）。
 - 強制重新產生（`POST /generate/today?force=true`）：路由**不刪任何東西**，只排帶 `replace: true` 的工作；worker 在新卡組寫入成功的同一個 transaction 裡，才刪舊的 NEW 狀態與舊 log（已複習過的卡片保留），舊卡組的卡片不會被重新挑到。所以生成失敗時舊卡組原封不動。代價：重新產生期間 `/generate/status` 仍回舊卡組的 `done: true`，前端要等到出現不在舊卡組裡的卡片才算完成（`useDailyGeneration`）；失敗時 `/generate/status` 在「已有卡組、沒有工作在跑」下也會帶最近一小時的失敗原因（`lastError`），前端才能顯示錯誤而不是一直轉。

@@ -21,7 +21,7 @@ export async function verifyGoogleIdToken(idToken: string): Promise<VerifiedGoog
     audience: env.GOOGLE_CLIENT_ID,
   })
   const payload = ticket.getPayload()
-  if (!payload || !payload.sub || !payload.email) {
+  if (!payload?.sub || !payload.email) {
     throw new Error('Invalid Google ID token payload')
   }
   if (!payload.email_verified) {
@@ -193,6 +193,15 @@ async function issueTokenPairAndStoreTx(
     },
   })
   return { accessToken, refreshToken, refreshExpiresAt: expiresAt }
+}
+
+/**
+ * Every login and refresh adds a row; once past `expiresAt` a token is refused on its signature
+ * alone, so the row is of no further use.
+ */
+export async function deleteExpiredRefreshTokens(prisma: PrismaClient, now: Date): Promise<number> {
+  const { count } = await prisma.refreshToken.deleteMany({ where: { expiresAt: { lt: now } } })
+  return count
 }
 
 export async function revokeRefreshToken(prisma: PrismaClient, token: string): Promise<void> {
