@@ -91,4 +91,5 @@ anki-sprache/
 - **Vite 8**：Rolldown 引擎，build 速度快且 chunk 切得更細。我們沒用 `import.meta.hot.accept`，升級沒碰到破壞性變更；CSS 預設 minifier 變成 Lightning CSS。
 - **ts-fsrs 5 → 6 路徑**：`Card.elapsed_days` 已 `@deprecated`，scheduler 中該 input 已改為即時計算。v6 發布時只要把 `scheduler.ts` 的 `elapsed_days` 那一行刪除即可。
 - **`@google/genai`**：預設打 `v1` 端點，`shared/llm/adapters/google.ts` 刻意固定 `v1beta`（使用者可自訂模型，preview 模型只在 `v1beta`）。不給 `retryOptions`，重試只走 `retryable()`。
+- **`pnpm-workspace.yaml` 的 `overrides`**：`effect`（Prisma 鎖死版本）、`js-beautify` 的 `glob`、`editorconfig` 的 `minimatch` 是為了安全告警而強制指定，上游收得下修正版後就拿掉。升級 Prisma 時要確認 `effect` 那條是否還需要，並實際啟動一次正式映像（啟動指令會跑 `prisma migrate deploy`）。
 - **Tailwind CSS 4** 已 GA，不再是 beta。
