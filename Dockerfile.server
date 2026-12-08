@@ -37,5 +37,7 @@ COPY --from=build /repo/server/prisma.config.ts ./server/prisma.config.ts
 COPY --from=build /repo/server/scripts ./server/scripts
 COPY --from=build /repo/server/node_modules ./server/node_modules
 WORKDIR /repo/server
+# 檔案維持 root 所有：應用程式只需要讀取
+USER node
 EXPOSE 3000
 CMD ["sh", "-c", "node_modules/.bin/prisma migrate deploy && node_modules/.bin/tsx prisma/seed.ts && node dist/index.js"]

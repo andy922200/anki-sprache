@@ -5,6 +5,8 @@ on:
   pull_request:
     paths:
       - server/**
+      - Dockerfile.server
+      - Dockerfile.worker
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
