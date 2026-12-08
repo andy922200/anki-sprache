@@ -9,7 +9,7 @@ interface AccessTokenPayload {
 }
 
 export default fp(async (app) => {
-  app.decorate('authenticate', async (req, reply) => {
+  app.decorate('authenticate', async (req) => {
     const token = extractBearer(req.headers.authorization)
     if (!token) throw app.httpErrors.unauthorized('Missing Bearer token')
     try {

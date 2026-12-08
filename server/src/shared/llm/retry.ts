@@ -33,7 +33,7 @@ export async function retryable<T>(fn: () => Promise<T>, opts: RetryOptions = {}
       lastErr = err
       if (i === attempts - 1 || !isRetryable(err)) throw err
       opts.onAttempt?.(i + 1, err)
-      const delay = Math.min(baseDelay * Math.pow(3, i), maxDelay)
+      const delay = Math.min(baseDelay * 3 ** i, maxDelay)
       const jitter = Math.floor(Math.random() * 250)
       await new Promise((r) => setTimeout(r, delay + jitter))
     }

@@ -21,7 +21,7 @@ export async function verifyGoogleIdToken(idToken: string): Promise<VerifiedGoog
     audience: env.GOOGLE_CLIENT_ID,
   })
   const payload = ticket.getPayload()
-  if (!payload || !payload.sub || !payload.email) {
+  if (!payload?.sub || !payload.email) {
     throw new Error('Invalid Google ID token payload')
   }
   if (!payload.email_verified) {

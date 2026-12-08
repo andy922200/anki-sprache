@@ -90,7 +90,7 @@ function getConvention(targetLanguageCode: string): LemmaConvention {
 // empty (e.g. raw was '', '[]', '//') so the column stays NULL rather than '//'.
 export function normalizeIpa(raw: string | null | undefined): string | null {
   if (!raw) return null
-  const inner = raw.replace(/^[/\[\s]+|[/\]\s]+$/g, '')
+  const inner = raw.replace(/^[/[\s]+|[/\]\s]+$/g, '')
   if (!inner) return null
   return `/${inner}/`
 }
