@@ -166,13 +166,15 @@ export async function ensureCardExamples(
       throw llmErr
     }
 
+    // Even a reply that cannot be used was generated, and billed, by the provider.
+    const tokens = { promptTokens: res.promptTokens, completionTokens: res.completionTokens }
     let data: CardAdjustmentResponse
     try {
       const parsed = cardAdjustmentResponseSchema.safeParse(extractJson(res.content))
       if (!parsed.success) throw new Error('invalid shape')
       data = parsed.data
     } catch {
-      await logUsage({ errorCode: 'LLM_INVALID_RESPONSE' })
+      await logUsage({ ...tokens, errorCode: 'LLM_INVALID_RESPONSE' })
       throw new LlmRequestError(424, 'LLM_INVALID_RESPONSE')
     }
 
@@ -192,7 +194,7 @@ export async function ensureCardExamples(
       (gaps.needCardTranslation && !cardTx) ||
       (gaps.existingNeedTranslation.length > 0 && existingTranslations.length === 0)
     if (missedRequiredField) {
-      await logUsage({ errorCode: 'LLM_INVALID_RESPONSE' })
+      await logUsage({ ...tokens, errorCode: 'LLM_INVALID_RESPONSE' })
       throw new LlmRequestError(424, 'LLM_INVALID_RESPONSE')
     }
 
@@ -228,7 +230,7 @@ export async function ensureCardExamples(
     })
     if (newExamples.length > 0) await pruneExamples(prisma, cardId, cefrLevel)
 
-    await logUsage({ promptTokens: res.promptTokens, completionTokens: res.completionTokens })
+    await logUsage(tokens)
 
     await invalidateDueCards(redis, userId)
   } finally {

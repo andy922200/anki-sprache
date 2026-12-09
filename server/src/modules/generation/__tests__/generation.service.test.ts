@@ -73,7 +73,7 @@ function setup(
 ) {
   prompts.length = 0
   entryScript = []
-  const usage: { success: boolean }[] = []
+  const usage: { success: boolean; promptTokens?: number; completionTokens?: number }[] = []
   const logged: { cardIds: string[]; generationDate?: Date }[] = []
   const tx = {
     userCardState: { upsert: vi.fn(), deleteMany: vi.fn() },
@@ -127,7 +127,7 @@ function setup(
     exampleSentence: { findMany: vi.fn(async () => [{ id: 'e1' }]), create: vi.fn() },
     exampleSentenceTranslation: { upsert: vi.fn() },
     llmUsageLog: {
-      create: vi.fn(async ({ data }: { data: { success: boolean } }) => usage.push(data)),
+      create: vi.fn(async ({ data }: { data: (typeof usage)[number] }) => usage.push(data)),
     },
     $transaction: vi.fn(async (cb: (t: typeof tx) => Promise<void>) => cb(tx)),
   }
@@ -483,6 +483,23 @@ describe('generateForUser', () => {
 
     expect(entryRequests()).toHaveLength(2)
     expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
+  })
+
+  it('still counts the tokens of a reply that could not be read, since the provider bills them', async () => {
+    script = [BROKEN_JSON, ['casa', 'sol']]
+    const { daily, usage } = setup()
+    await daily()
+
+    expect(usage[0]).toMatchObject({ success: false, promptTokens: 1, completionTokens: 1 })
+  })
+
+  it('records no tokens when the request itself fails, since nothing came back', async () => {
+    script = [new Error('upstream down')]
+    const { daily, usage } = setup()
+    await daily().catch(() => undefined)
+
+    expect(usage[0]).toMatchObject({ success: false })
+    expect(usage[0]?.promptTokens).toBeUndefined()
   })
 
   it('asks again when the reply is JSON of the wrong shape', async () => {
