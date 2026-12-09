@@ -28,6 +28,8 @@ import {
   type LlmCompletionOutput,
 } from '@/shared/llm/llmClient.js'
 import {
+  CANDIDATE_WORDS_JSON_SCHEMA,
+  WORD_ENTRIES_JSON_SCHEMA,
   buildCandidateResponseSchema,
   buildCandidateWordsPrompt,
   buildDailyWordsPrompt,
@@ -667,7 +669,8 @@ async function requestCandidates(
   })
   const schema = buildCandidateResponseSchema(p.settings.targetLanguageCode)
   // The default reply cap holds the longest list asked for: 90 short entries.
-  return (await requestJson(prisma, adapter, { userId: p.userId, input: prompt, schema })).words
+  const input = { ...prompt, jsonSchema: CANDIDATE_WORDS_JSON_SCHEMA }
+  return (await requestJson(prisma, adapter, { userId: p.userId, input, schema })).words
 }
 
 async function requestEntries(
@@ -676,7 +679,11 @@ async function requestEntries(
   p: WordRequest & { words: CandidateWord[] },
 ): Promise<WordItem[]> {
   const prompt = buildDailyWordsPrompt({ ...promptContext(p.settings), words: p.words })
-  const input = { ...prompt, ...dailyWordsBudget(p.words.length) }
+  const input = {
+    ...prompt,
+    ...dailyWordsBudget(p.words.length),
+    jsonSchema: WORD_ENTRIES_JSON_SCHEMA,
+  }
   const schema = buildWordResponseSchema(p.settings.targetLanguageCode)
   return (await requestJson(prisma, adapter, { userId: p.userId, input, schema })).words
 }

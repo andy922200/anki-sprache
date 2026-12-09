@@ -10,8 +10,8 @@ let script: Reply[] = []
 let entryScript: Reply[] = []
 // An LLM that always opens with the same favourites, whatever the prompt says to avoid.
 let favourites: string[] | null = null
-const prompts: { system: string; user: string }[] = []
-const complete = async (input: { system: string; user: string }) => {
+const prompts: { system: string; user: string; jsonSchema?: object }[] = []
+const complete = async (input: { system: string; user: string; jsonSchema?: object }) => {
   prompts.push(input)
   // A request either names the words to write up, or says how many to come up with.
   const named = [...input.user.matchAll(/^- (\S+) \(([A-Z]+)\)$/gm)].map((m) => `${m[1]}:${m[2]}`)
@@ -500,6 +500,16 @@ describe('generateForUser', () => {
 
     expect(usage[0]).toMatchObject({ success: false })
     expect(usage[0]?.promptTokens).toBeUndefined()
+  })
+
+  it('holds each reply to a JSON schema, for the providers that can enforce one', async () => {
+    script = [['casa', 'sol']]
+    const { daily } = setup()
+    await daily()
+
+    expect(listRequests()[0]?.jsonSchema).toBeDefined()
+    expect(entryRequests()[0]?.jsonSchema).toBeDefined()
+    expect(listRequests()[0]?.jsonSchema).not.toEqual(entryRequests()[0]?.jsonSchema)
   })
 
   it('asks again when the reply is JSON of the wrong shape', async () => {

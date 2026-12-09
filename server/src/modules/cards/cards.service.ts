@@ -10,6 +10,7 @@ import { extractJson } from '@/shared/llm/json.js'
 import { getAdapterForUser } from '@/shared/llm/llmClient.js'
 import {
   buildCardAdjustmentPrompt,
+  CARD_ADJUSTMENT_JSON_SCHEMA,
   type CardAdjustmentResponse,
   cardAdjustmentResponseSchema,
 } from '@/shared/llm/prompts/cardExamples.js'
@@ -159,6 +160,7 @@ export async function ensureCardExamples(
         ...prompt,
         attempts: 1,
         timeoutMs: EXAMPLES_REQUEST_TIMEOUT_MS,
+        jsonSchema: CARD_ADJUSTMENT_JSON_SCHEMA,
       })
     } catch (err) {
       const llmErr = toLlmRequestError(err)

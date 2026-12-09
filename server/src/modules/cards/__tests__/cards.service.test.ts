@@ -119,7 +119,11 @@ describe('ensureCardExamples', () => {
     })
     await run()
     expect(calls).toHaveLength(1)
-    expect(calls[0]).toMatchObject({ attempts: 1, timeoutMs: 25_000 })
+    expect(calls[0]).toMatchObject({
+      attempts: 1,
+      timeoutMs: 25_000,
+      jsonSchema: expect.objectContaining({ type: 'object' }),
+    })
     expect(created).toHaveLength(2)
     expect(created[0]).toMatchObject({ data: { cefrLevel: 'B1', orderIndex: 0 } })
     expect(usage).toEqual([expect.objectContaining({ success: true })])
