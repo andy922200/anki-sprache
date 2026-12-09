@@ -59,8 +59,6 @@ export interface ScheduleResult {
   }
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000
-
 export function scheduleReview(
   current: Pick<
     UserCardState,
@@ -82,11 +80,6 @@ export function scheduleReview(
         due: current.due,
         stability: current.stability,
         difficulty: current.difficulty,
-        // ts-fsrs v5 still requires elapsed_days; deprecated and removed in v6.
-        // Derive it from last_review so we don't depend on a persisted column.
-        elapsed_days: current.lastReview
-          ? Math.max(0, Math.floor((now.getTime() - current.lastReview.getTime()) / DAY_MS))
-          : 0,
         scheduled_days: current.scheduledDays,
         learning_steps: current.learningSteps,
         reps: current.reps,
