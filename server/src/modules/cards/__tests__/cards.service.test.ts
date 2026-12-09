@@ -35,7 +35,11 @@ function expectLockReleased(
   expect(redis.eval).toHaveBeenCalledWith(RELEASE_SCRIPT, 1, key, token)
 }
 
-function setup(opts: { translations?: string[]; examples?: FakeExample[] }) {
+function setup(opts: {
+  translations?: string[]
+  examples?: FakeExample[]
+  target?: { code: string; name: string }
+}) {
   const card = {
     lemma: 'Haus',
     partOfSpeech: 'NOUN',
@@ -59,7 +63,8 @@ function setup(opts: { translations?: string[]; examples?: FakeExample[] }) {
         nativeLanguageCode: 'en',
         preferredLlmProvider: 'OPENAI',
         preferredLlmModel: null,
-        targetLanguage: { name: 'German' },
+        targetLanguageCode: opts.target?.code ?? 'de',
+        targetLanguage: { name: opts.target?.name ?? 'German' },
         nativeLanguage: { name: 'English' },
       })),
     },
@@ -151,6 +156,41 @@ describe('ensureCardExamples', () => {
       expect.objectContaining({ success: false, errorCode: 'LLM_RATE_LIMITED' }),
     ])
     expectLockReleased(redis, 'lock:ensure-examples:c1:B1:en')
+  })
+
+  it('saves only the European examples when the LLM slips in a Brazilian one', async () => {
+    impl = async () => ({
+      content: JSON.stringify({
+        newExamples: [
+          { text: 'Ela toma o ônibus.', translation: 'She takes the bus.' },
+          { text: 'Ela toma o autocarro.', translation: 'She takes the bus.' },
+        ],
+      }),
+      promptTokens: 1,
+      completionTokens: 1,
+    })
+    const { run, created } = setup({ examples: [], target: { code: 'pt', name: 'Portuguese' } })
+
+    await run()
+
+    expect(created).toHaveLength(1)
+    expect(created[0]).toMatchObject({ data: { text: 'Ela toma o autocarro.' } })
+  })
+
+  it('rejects the response when every new example is Brazilian', async () => {
+    impl = async () => ({
+      content: JSON.stringify({
+        newExamples: [{ text: 'Onde fica o banheiro?', translation: 'Where is the toilet?' }],
+      }),
+      promptTokens: 1,
+      completionTokens: 1,
+    })
+    const { run, prisma } = setup({ examples: [], target: { code: 'pt', name: 'Portuguese' } })
+
+    const err = await run().catch((e: unknown) => e)
+
+    expect((err as Error).message).toBe('LLM_INVALID_RESPONSE')
+    expect(prisma.$transaction).not.toHaveBeenCalled()
   })
 
   it('rejects a response missing required examples', async () => {

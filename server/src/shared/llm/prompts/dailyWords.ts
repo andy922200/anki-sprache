@@ -6,7 +6,7 @@ import {
 } from '@/config/limits.config.js'
 import type { Gender } from '@/generated/prisma/enums.js'
 import { hasGenderForms } from '@/shared/languages/genderForms.js'
-import { targetLanguageForPrompt } from '@/shared/languages/varieties.js'
+import { isOffVariety, targetLanguageForPrompt } from '@/shared/languages/varieties.js'
 import { LLM_REQUEST_TIMEOUT_MS } from '@/shared/llm/limits.js'
 import { genderSchema, partOfSpeechSchema } from '@/shared/schemas/enums.js'
 
@@ -142,7 +142,17 @@ export function buildWordItemSchema(targetLanguageCode: string) {
 }
 
 export function buildWordResponseSchema(targetLanguageCode: string) {
-  return z.object({ words: z.array(buildWordItemSchema(targetLanguageCode)) })
+  // Prompts ask for one variety of the language, but a model sometimes slips: such a sentence is
+  // dropped, and an entry left with no sentence, or whose word is the other variety's, with it.
+  const inVariety = (text: string) => !isOffVariety(targetLanguageCode, text)
+  return z.object({
+    words: z.array(buildWordItemSchema(targetLanguageCode)).transform((words) =>
+      words.flatMap((word) => {
+        const sentences = word.sentences.filter((s) => inVariety(s.text))
+        return inVariety(word.lemma) && sentences.length > 0 ? [{ ...word, sentences }] : []
+      }),
+    ),
+  })
 }
 
 export type WordItem = z.infer<ReturnType<typeof buildWordItemSchema>>
@@ -162,6 +172,7 @@ export function buildCandidateResponseSchema(targetLanguageCode: string) {
       ...word,
       lemma: splitNounArticle(word.lemma, word.pos, conv)?.noun ?? word.lemma,
     }))
+    .refine((word) => !isOffVariety(targetLanguageCode, word.lemma))
     .nullable()
     .catch(null)
   return z.object({

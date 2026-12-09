@@ -5,6 +5,7 @@ import {
   buildCandidateWordsPrompt,
   buildDailyWordsPrompt,
   buildWordItemSchema,
+  buildWordResponseSchema,
   dailyWordsBudget,
   normalizeIpa,
 } from '../dailyWords.js'
@@ -334,6 +335,61 @@ describe('buildCandidateResponseSchema', () => {
     ])
 
     expect(words).toEqual([{ lemma: 'mar', pos: 'NOUN' }])
+  })
+
+  it('drops a Brazilian word, since the deck teaches the Portuguese of Portugal', () => {
+    const words = parse('pt', [
+      { lemma: 'ônibus', pos: 'NOUN' },
+      { lemma: 'autocarro', pos: 'NOUN' },
+      { lemma: 'banheiro', pos: 'NOUN' },
+    ])
+
+    expect(words).toEqual([{ lemma: 'autocarro', pos: 'NOUN' }])
+  })
+
+  it('does not apply the Portuguese rule to another language', () => {
+    expect(parse('de', [{ lemma: 'ônibus', pos: 'NOUN' }])).toHaveLength(1)
+  })
+})
+
+describe('buildWordResponseSchema', () => {
+  const entry = (lemma: string, sentences: string[]) => ({
+    lemma,
+    pos: 'NOUN',
+    translation: 'x',
+    sentences: sentences.map((text) => ({ text, translation: 'y' })),
+  })
+  const parse = (code: string, words: unknown[]) =>
+    buildWordResponseSchema(code).parse({ words }).words
+
+  it('drops an entry whose word is Brazilian', () => {
+    const words = parse('pt', [
+      entry('ônibus', ['O autocarro chega.']),
+      entry('autocarro', ['O autocarro chega.']),
+    ])
+
+    expect(words.map((w) => w.lemma)).toEqual(['autocarro'])
+  })
+
+  it('drops a Brazilian sentence and keeps the entry with the others', () => {
+    const [word] = parse('pt', [
+      entry('esperar', ['Eu espero o ônibus aqui.', 'Eu espero o autocarro aqui.']),
+    ])
+
+    expect(word?.sentences.map((s) => s.text)).toEqual(['Eu espero o autocarro aqui.'])
+  })
+
+  it('drops an entry whose every sentence is Brazilian, so it is never saved with them', () => {
+    const words = parse('pt', [
+      entry('comer', ['Eu estou comendo pão.', 'Ela está comendo agora.']),
+      entry('beber', ['Eu bebo água.']),
+    ])
+
+    expect(words.map((w) => w.lemma)).toEqual(['beber'])
+  })
+
+  it('does not apply the Portuguese rule to another language', () => {
+    expect(parse('de', [entry('Zug', ['Der Zug ist ein trem.'])])).toHaveLength(1)
   })
 })
 

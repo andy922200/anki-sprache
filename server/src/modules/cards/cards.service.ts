@@ -3,6 +3,7 @@ import { EXAMPLES_PER_LEVEL_TARGET } from '@/config/limits.config.js'
 import type { CEFR, PrismaClient } from '@/generated/prisma/client.js'
 import { invalidateDueCards } from '@/shared/cache/dueCards.js'
 import { pruneExamples } from '@/shared/audio/pruneExamples.js'
+import { isOffVariety } from '@/shared/languages/varieties.js'
 import { LlmRequestError, toLlmRequestError } from '@/shared/llm/errors.js'
 import { acquireLock } from '@/shared/lock/redisLock.js'
 import { extractJson } from '@/shared/llm/json.js'
@@ -178,7 +179,9 @@ export async function ensureCardExamples(
     const byText = new Map(gaps.existingNeedTranslation.map((e) => [e.text, e.id]))
     const cardTx = gaps.needCardTranslation ? data.cardTranslation : undefined
     const newExamples = gaps.needNewExamples
-      ? (data.newExamples ?? []).slice(0, EXAMPLES_PER_LEVEL_TARGET)
+      ? (data.newExamples ?? [])
+          .filter((sentence) => !isOffVariety(settings.targetLanguageCode, sentence.text))
+          .slice(0, EXAMPLES_PER_LEVEL_TARGET)
       : []
     const existingTranslations = (data.existingExampleTranslations ?? []).filter((row) =>
       byText.has(row.text),
