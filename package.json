@@ -1,6 +1,6 @@
 {
   "name": "anki-sprache",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "private": true,
   "description": "仿 Anki 風格的多語言學習 Web App，採用 FSRS 間隔重複演算法 | Anki-style multi-language learning web app with FSRS spaced repetition",
   "packageManager": "pnpm@10.33.2",
