@@ -24,7 +24,7 @@
 
 ### 環境需求
 
-- **Node.js** `>=22.20.0`（`.nvmrc` 鎖定 `22.22.2`，建議搭配 nvm）
+- **Node.js** `>=24.11.0`（`.nvmrc` 鎖定 `24.23.0`，建議搭配 nvm）
 - **pnpm** `10.33.2`（專案已鎖 `packageManager`，corepack 會自動啟用）
 - **Docker Desktop**（本機用於跑 Postgres + Redis）
 
@@ -157,7 +157,7 @@ Access Token 只存在記憶體、Refresh Token 僅存 httpOnly cookie，使用�
 |------|-----|
 | Build command | `pnpm --filter ./app build` |
 | Build output directory | `app/dist` |
-| 環境變數 | `VITE_API_BASE_URL=https://anki-api.example.com`、`VITE_GOOGLE_CLIENT_ID`、`NODE_VERSION=22`、`PNPM_VERSION=10.33.2` |
+| 環境變數 | `VITE_API_BASE_URL=https://anki-api.example.com`、`VITE_GOOGLE_CLIENT_ID`、`NODE_VERSION=24`、`PNPM_VERSION=10.33.2` |
 
 Custom domain 設為 `anki.example.com`，並將它加入 Google OAuth 的 Authorized JavaScript origins。
 

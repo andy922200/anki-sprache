@@ -5,7 +5,7 @@
   "description": "仿 Anki 風格的多語言學習 Web App，採用 FSRS 間隔重複演算法 | Anki-style multi-language learning web app with FSRS spaced repetition",
   "packageManager": "pnpm@10.33.2",
   "engines": {
-    "node": ">=22.20.0"
+    "node": ">=24.11.0"
   },
   "scripts": {
     "dev": "pnpm -r --parallel dev",
