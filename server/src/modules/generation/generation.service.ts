@@ -25,8 +25,11 @@ import {
   getAdapterForUser,
   type LlmAdapter,
   type LlmCompletionInput,
+  type LlmCompletionOutput,
 } from '@/shared/llm/llmClient.js'
 import {
+  CANDIDATE_WORDS_JSON_SCHEMA,
+  WORD_ENTRIES_JSON_SCHEMA,
   buildCandidateResponseSchema,
   buildCandidateWordsPrompt,
   buildDailyWordsPrompt,
@@ -666,7 +669,8 @@ async function requestCandidates(
   })
   const schema = buildCandidateResponseSchema(p.settings.targetLanguageCode)
   // The default reply cap holds the longest list asked for: 90 short entries.
-  return (await requestJson(prisma, adapter, { userId: p.userId, input: prompt, schema })).words
+  const input = { ...prompt, jsonSchema: CANDIDATE_WORDS_JSON_SCHEMA }
+  return (await requestJson(prisma, adapter, { userId: p.userId, input, schema })).words
 }
 
 async function requestEntries(
@@ -675,7 +679,11 @@ async function requestEntries(
   p: WordRequest & { words: CandidateWord[] },
 ): Promise<WordItem[]> {
   const prompt = buildDailyWordsPrompt({ ...promptContext(p.settings), words: p.words })
-  const input = { ...prompt, ...dailyWordsBudget(p.words.length) }
+  const input = {
+    ...prompt,
+    ...dailyWordsBudget(p.words.length),
+    jsonSchema: WORD_ENTRIES_JSON_SCHEMA,
+  }
   const schema = buildWordResponseSchema(p.settings.targetLanguageCode)
   return (await requestJson(prisma, adapter, { userId: p.userId, input, schema })).words
 }
@@ -711,34 +719,33 @@ async function requestJsonOnce<T>(
   p: JsonRequest<T>,
 ): Promise<T> {
   const startedAt = Date.now()
-  try {
-    const res = await adapter.complete(p.input)
-    const parsed = p.schema.safeParse(extractJson(res.content))
-    if (!parsed.success) throw new SyntaxError('LLM returned invalid JSON shape')
-    await prisma.llmUsageLog.create({
+  const log = (data: { success: boolean; errorCode?: string; tokens?: LlmCompletionOutput }) =>
+    prisma.llmUsageLog.create({
       data: {
         userId: p.userId,
         provider: adapter.provider,
         model: adapter.model,
         purpose: 'DAILY_GEN',
-        promptTokens: res.promptTokens,
-        completionTokens: res.completionTokens,
         latencyMs: Date.now() - startedAt,
-        success: true,
+        success: data.success,
+        errorCode: data.errorCode,
+        promptTokens: data.tokens?.promptTokens,
+        completionTokens: data.tokens?.completionTokens,
       },
     })
+  // A reply that cannot be read was still generated, and billed, by the provider.
+  let reply: LlmCompletionOutput | undefined
+  try {
+    reply = await adapter.complete(p.input)
+    const parsed = p.schema.safeParse(extractJson(reply.content))
+    if (!parsed.success) throw new SyntaxError('LLM returned invalid JSON shape')
+    await log({ success: true, tokens: reply })
     return parsed.data
   } catch (err) {
-    await prisma.llmUsageLog.create({
-      data: {
-        userId: p.userId,
-        provider: adapter.provider,
-        model: adapter.model,
-        purpose: 'DAILY_GEN',
-        latencyMs: Date.now() - startedAt,
-        success: false,
-        errorCode: err instanceof Error ? err.message : 'unknown',
-      },
+    await log({
+      success: false,
+      errorCode: err instanceof Error ? err.message : 'unknown',
+      tokens: reply,
     })
     throw err
   }

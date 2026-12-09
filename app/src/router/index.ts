@@ -56,6 +56,8 @@ router.beforeEach(async (to, from) => {
   }
   const auth = useAuthStore()
   await auth.hydrate()
+  // The check got no answer, so we cannot tell if the user is signed in; App.vue offers a retry.
+  if (auth.hydrateFailed) return
   const isPublic = to.meta.public === true
   if (!isPublic && !auth.IS_AUTHENTICATED) {
     return { name: 'login', query: { redirect: to.fullPath } }

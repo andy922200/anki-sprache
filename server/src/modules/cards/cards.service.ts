@@ -3,12 +3,14 @@ import { EXAMPLES_PER_LEVEL_TARGET } from '@/config/limits.config.js'
 import type { CEFR, PrismaClient } from '@/generated/prisma/client.js'
 import { invalidateDueCards } from '@/shared/cache/dueCards.js'
 import { pruneExamples } from '@/shared/audio/pruneExamples.js'
+import { isOffVariety } from '@/shared/languages/varieties.js'
 import { LlmRequestError, toLlmRequestError } from '@/shared/llm/errors.js'
 import { acquireLock } from '@/shared/lock/redisLock.js'
 import { extractJson } from '@/shared/llm/json.js'
 import { getAdapterForUser } from '@/shared/llm/llmClient.js'
 import {
   buildCardAdjustmentPrompt,
+  CARD_ADJUSTMENT_JSON_SCHEMA,
   type CardAdjustmentResponse,
   cardAdjustmentResponseSchema,
 } from '@/shared/llm/prompts/cardExamples.js'
@@ -158,6 +160,7 @@ export async function ensureCardExamples(
         ...prompt,
         attempts: 1,
         timeoutMs: EXAMPLES_REQUEST_TIMEOUT_MS,
+        jsonSchema: CARD_ADJUSTMENT_JSON_SCHEMA,
       })
     } catch (err) {
       const llmErr = toLlmRequestError(err)
@@ -165,20 +168,24 @@ export async function ensureCardExamples(
       throw llmErr
     }
 
+    // Even a reply that cannot be used was generated, and billed, by the provider.
+    const tokens = { promptTokens: res.promptTokens, completionTokens: res.completionTokens }
     let data: CardAdjustmentResponse
     try {
       const parsed = cardAdjustmentResponseSchema.safeParse(extractJson(res.content))
       if (!parsed.success) throw new Error('invalid shape')
       data = parsed.data
     } catch {
-      await logUsage({ errorCode: 'LLM_INVALID_RESPONSE' })
+      await logUsage({ ...tokens, errorCode: 'LLM_INVALID_RESPONSE' })
       throw new LlmRequestError(424, 'LLM_INVALID_RESPONSE')
     }
 
     const byText = new Map(gaps.existingNeedTranslation.map((e) => [e.text, e.id]))
     const cardTx = gaps.needCardTranslation ? data.cardTranslation : undefined
     const newExamples = gaps.needNewExamples
-      ? (data.newExamples ?? []).slice(0, EXAMPLES_PER_LEVEL_TARGET)
+      ? (data.newExamples ?? [])
+          .filter((sentence) => !isOffVariety(settings.targetLanguageCode, sentence.text))
+          .slice(0, EXAMPLES_PER_LEVEL_TARGET)
       : []
     const existingTranslations = (data.existingExampleTranslations ?? []).filter((row) =>
       byText.has(row.text),
@@ -189,7 +196,7 @@ export async function ensureCardExamples(
       (gaps.needCardTranslation && !cardTx) ||
       (gaps.existingNeedTranslation.length > 0 && existingTranslations.length === 0)
     if (missedRequiredField) {
-      await logUsage({ errorCode: 'LLM_INVALID_RESPONSE' })
+      await logUsage({ ...tokens, errorCode: 'LLM_INVALID_RESPONSE' })
       throw new LlmRequestError(424, 'LLM_INVALID_RESPONSE')
     }
 
@@ -225,7 +232,7 @@ export async function ensureCardExamples(
     })
     if (newExamples.length > 0) await pruneExamples(prisma, cardId, cefrLevel)
 
-    await logUsage({ promptTokens: res.promptTokens, completionTokens: res.completionTokens })
+    await logUsage(tokens)
 
     await invalidateDueCards(redis, userId)
   } finally {

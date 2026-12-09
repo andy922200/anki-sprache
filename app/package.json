@@ -26,7 +26,7 @@
   "devDependencies": {
     "@tailwindcss/vite": "^4.2.4",
     "@types/google.accounts": "^0.0.18",
-    "@types/node": "^22.19.17",
+    "@types/node": "^24.19.4",
     "@vitejs/plugin-vue": "^6.0.6",
     "@vue/eslint-config-typescript": "^14.7.0",
     "@vue/test-utils": "^2.6.0",

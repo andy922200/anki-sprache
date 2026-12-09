@@ -21,6 +21,7 @@ export function createGoogleAdapter(apiKey: string, model = 'gemini-2.5-flash'):
               systemInstruction: input.system,
               temperature: 0.5,
               responseMimeType: 'application/json',
+              responseJsonSchema: input.jsonSchema,
               httpOptions: { timeout: input.timeoutMs ?? LLM_REQUEST_TIMEOUT_MS },
             },
           }),

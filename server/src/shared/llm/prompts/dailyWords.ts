@@ -4,9 +4,9 @@ import {
   EXAMPLES_PER_LEVEL_TARGET,
   SENTENCE_MAX_LENGTH,
 } from '@/config/limits.config.js'
-import type { Gender } from '@/generated/prisma/enums.js'
+import { Gender, PartOfSpeech } from '@/generated/prisma/enums.js'
 import { hasGenderForms } from '@/shared/languages/genderForms.js'
-import { targetLanguageForPrompt } from '@/shared/languages/varieties.js'
+import { isOffVariety, targetLanguageForPrompt } from '@/shared/languages/varieties.js'
 import { LLM_REQUEST_TIMEOUT_MS } from '@/shared/llm/limits.js'
 import { genderSchema, partOfSpeechSchema } from '@/shared/schemas/enums.js'
 
@@ -142,7 +142,17 @@ export function buildWordItemSchema(targetLanguageCode: string) {
 }
 
 export function buildWordResponseSchema(targetLanguageCode: string) {
-  return z.object({ words: z.array(buildWordItemSchema(targetLanguageCode)) })
+  // Prompts ask for one variety of the language, but a model sometimes slips: such a sentence is
+  // dropped, and an entry left with no sentence, or whose word is the other variety's, with it.
+  const inVariety = (text: string) => !isOffVariety(targetLanguageCode, text)
+  return z.object({
+    words: z.array(buildWordItemSchema(targetLanguageCode)).transform((words) =>
+      words.flatMap((word) => {
+        const sentences = word.sentences.filter((s) => inVariety(s.text))
+        return inVariety(word.lemma) && sentences.length > 0 ? [{ ...word, sentences }] : []
+      }),
+    ),
+  })
 }
 
 export type WordItem = z.infer<ReturnType<typeof buildWordItemSchema>>
@@ -154,6 +164,63 @@ const candidateSchema = z.object({
 
 export type CandidateWord = z.infer<typeof candidateSchema>
 
+// What Gemini is held to, written with only the keywords it documents for responseJsonSchema.
+// Lengths and the rest stay with the Zod schemas above; a field the parser treats as optional is
+// left out of `required`, so a model with nothing to put there omits it instead of inventing one.
+// `gender` must also allow null: tried on gemini-2.5-flash, a plain enum made it give every verb
+// and adverb a gender, and `anyOf` with a null type did not stop that, `type: [..., 'null']` did.
+const PART_OF_SPEECH_VALUES = Object.values(PartOfSpeech)
+const GENDER_VALUES = Object.values(Gender)
+
+export const CANDIDATE_WORDS_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    words: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          lemma: { type: 'string' },
+          pos: { type: 'string', enum: PART_OF_SPEECH_VALUES },
+        },
+        required: ['lemma'],
+      },
+    },
+  },
+  required: ['words'],
+}
+
+export const WORD_ENTRIES_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    words: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          lemma: { type: 'string' },
+          pos: { type: 'string', enum: PART_OF_SPEECH_VALUES },
+          gender: { type: ['string', 'null'], enum: [...GENDER_VALUES, null] },
+          ipa: { type: 'string' },
+          translation: { type: 'string' },
+          sentences: {
+            type: 'array',
+            minItems: 1,
+            maxItems: EXAMPLES_PER_LEVEL_MAX,
+            items: {
+              type: 'object',
+              properties: { text: { type: 'string' }, translation: { type: 'string' } },
+              required: ['text', 'translation'],
+            },
+          },
+        },
+        required: ['lemma', 'translation', 'sentences'],
+      },
+    },
+  },
+  required: ['words'],
+}
+
 export function buildCandidateResponseSchema(targetLanguageCode: string) {
   const conv = getConvention(targetLanguageCode)
   // One odd entry in a long list is dropped rather than failing the whole request.
@@ -162,6 +229,7 @@ export function buildCandidateResponseSchema(targetLanguageCode: string) {
       ...word,
       lemma: splitNounArticle(word.lemma, word.pos, conv)?.noun ?? word.lemma,
     }))
+    .refine((word) => !isOffVariety(targetLanguageCode, word.lemma))
     .nullable()
     .catch(null)
   return z.object({

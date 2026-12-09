@@ -13,6 +13,8 @@ export interface LlmCompletionInput {
   timeoutMs?: number
   /** Cap on the reply, for callers that expect a long one. Only Anthropic needs it set: its API requires a cap, the other providers default to their model's own. */
   maxTokens?: number
+  /** Shape the JSON reply must take. Only Google enforces it; the others rely on the prompt and the caller's own parsing. */
+  jsonSchema?: object
 }
 
 export interface LlmCompletionOutput {

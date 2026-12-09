@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
+import { Gender, PartOfSpeech } from '@/generated/prisma/enums.js'
 import { LLM_REQUEST_TIMEOUT_MS } from '../../limits.js'
 import {
+  CANDIDATE_WORDS_JSON_SCHEMA,
+  WORD_ENTRIES_JSON_SCHEMA,
   buildCandidateResponseSchema,
   buildCandidateWordsPrompt,
   buildDailyWordsPrompt,
   buildWordItemSchema,
+  buildWordResponseSchema,
   dailyWordsBudget,
   normalizeIpa,
 } from '../dailyWords.js'
@@ -335,6 +339,61 @@ describe('buildCandidateResponseSchema', () => {
 
     expect(words).toEqual([{ lemma: 'mar', pos: 'NOUN' }])
   })
+
+  it('drops a Brazilian word, since the deck teaches the Portuguese of Portugal', () => {
+    const words = parse('pt', [
+      { lemma: 'ônibus', pos: 'NOUN' },
+      { lemma: 'autocarro', pos: 'NOUN' },
+      { lemma: 'banheiro', pos: 'NOUN' },
+    ])
+
+    expect(words).toEqual([{ lemma: 'autocarro', pos: 'NOUN' }])
+  })
+
+  it('does not apply the Portuguese rule to another language', () => {
+    expect(parse('de', [{ lemma: 'ônibus', pos: 'NOUN' }])).toHaveLength(1)
+  })
+})
+
+describe('buildWordResponseSchema', () => {
+  const entry = (lemma: string, sentences: string[]) => ({
+    lemma,
+    pos: 'NOUN',
+    translation: 'x',
+    sentences: sentences.map((text) => ({ text, translation: 'y' })),
+  })
+  const parse = (code: string, words: unknown[]) =>
+    buildWordResponseSchema(code).parse({ words }).words
+
+  it('drops an entry whose word is Brazilian', () => {
+    const words = parse('pt', [
+      entry('ônibus', ['O autocarro chega.']),
+      entry('autocarro', ['O autocarro chega.']),
+    ])
+
+    expect(words.map((w) => w.lemma)).toEqual(['autocarro'])
+  })
+
+  it('drops a Brazilian sentence and keeps the entry with the others', () => {
+    const [word] = parse('pt', [
+      entry('esperar', ['Eu espero o ônibus aqui.', 'Eu espero o autocarro aqui.']),
+    ])
+
+    expect(word?.sentences.map((s) => s.text)).toEqual(['Eu espero o autocarro aqui.'])
+  })
+
+  it('drops an entry whose every sentence is Brazilian, so it is never saved with them', () => {
+    const words = parse('pt', [
+      entry('comer', ['Eu estou comendo pão.', 'Ela está comendo agora.']),
+      entry('beber', ['Eu bebo água.']),
+    ])
+
+    expect(words.map((w) => w.lemma)).toEqual(['beber'])
+  })
+
+  it('does not apply the Portuguese rule to another language', () => {
+    expect(parse('de', [entry('Zug', ['Der Zug ist ein trem.'])])).toHaveLength(1)
+  })
 })
 
 describe('dailyWordsBudget', () => {
@@ -357,5 +416,56 @@ describe('dailyWordsBudget', () => {
 
   it('never allows less time per try than the default', () => {
     expect(dailyWordsBudget(1).timeoutMs).toBeGreaterThanOrEqual(LLM_REQUEST_TIMEOUT_MS)
+  })
+})
+
+describe('the JSON schemas given to a provider that can enforce one', () => {
+  const entry = WORD_ENTRIES_JSON_SCHEMA.properties.words.items
+  const candidate = CANDIDATE_WORDS_JSON_SCHEMA.properties.words.items
+
+  it('lists the parts of speech and genders the database knows, so none is refused', () => {
+    expect(entry.properties.pos.enum).toEqual(Object.values(PartOfSpeech))
+    expect(entry.properties.gender.enum).toEqual([...Object.values(Gender), null])
+    expect(candidate.properties.pos.enum).toEqual(Object.values(PartOfSpeech))
+  })
+
+  it('lets a word without a gender say so, or the model gives verbs and adverbs one', () => {
+    expect(entry.properties.gender.type).toEqual(['string', 'null'])
+  })
+
+  it('requires only what the entry parser needs, and a reply of just that is accepted', () => {
+    expect([...entry.required].sort()).toEqual(['lemma', 'sentences', 'translation'])
+    const reply = {
+      words: [
+        {
+          lemma: 'casa',
+          translation: 'house',
+          sentences: [{ text: 'A casa é grande.', translation: 'The house is big.' }],
+        },
+      ],
+    }
+    expect(buildWordResponseSchema('pt').parse(reply).words).toHaveLength(1)
+  })
+
+  it('requires only a lemma per candidate, and a reply of just that is accepted', () => {
+    expect(candidate.required).toEqual(['lemma'])
+    expect(buildCandidateResponseSchema('pt').parse({ words: [{ lemma: 'casa' }] }).words).toEqual([
+      { lemma: 'casa' },
+    ])
+  })
+
+  it('uses only the keywords Gemini documents for responseJsonSchema', () => {
+    const supported = ['type', 'properties', 'required', 'items', 'enum', 'minItems', 'maxItems']
+    const keywordsOf = (node: object): string[] =>
+      Object.entries(node).flatMap(([keyword, value]) => {
+        if (keyword === 'properties') {
+          return [keyword, ...Object.values(value as object).flatMap(keywordsOf)]
+        }
+        return keyword === 'items' ? [keyword, ...keywordsOf(value as object)] : [keyword]
+      })
+
+    for (const schema of [CANDIDATE_WORDS_JSON_SCHEMA, WORD_ENTRIES_JSON_SCHEMA]) {
+      expect(keywordsOf(schema).filter((keyword) => !supported.includes(keyword))).toEqual([])
+    }
   })
 })
