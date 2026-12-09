@@ -45,6 +45,8 @@
 - 所有路由定義於 `app/src/router/index.ts`，`beforeEach` guard 會先 `auth.hydrate()`。
 - 未標記 `meta.public: true` 的路由皆需登入；未登入會被導向 `/login?redirect=<原目標>`。
 - 已登入者訪問 `/login` 會被導去 `/`。
+- `hydrate()` 只有在 refresh 回 401 時才視為未登入；5xx、429、斷線會設 `auth.hydrateFailed`，guard 放行，`App.vue` 顯示「重試」畫面而不導去登入頁。
+- 登入中途被伺服器判定失效（refresh 回 401）時，`auth.expire()` 會讓 `App.vue` 導向 `/login?redirect=<目前頁>`；使用者主動登出走 `auth.clear()`，不會觸發。
 - 本專案**無角色分級**：所有登入使用者權限相同，無 admin 專區；資源隔離透過 `userId` 綁定完成。
 
 ## 前端頁面與子頁面

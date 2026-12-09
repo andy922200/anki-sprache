@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { buildCardAdjustmentPrompt } from '../cardExamples.js'
+import {
+  buildCardAdjustmentPrompt,
+  CARD_ADJUSTMENT_JSON_SCHEMA,
+  cardAdjustmentResponseSchema,
+} from '../cardExamples.js'
 
 const build = (targetLanguageCode: string, targetLanguageName: string) =>
   buildCardAdjustmentPrompt({
@@ -27,5 +31,14 @@ describe('buildCardAdjustmentPrompt', () => {
   it('names other languages as they are', () => {
     expect(build('de', 'German').system).toContain('Target language: German.')
     expect(build('de', 'German').system).not.toContain('ônibus')
+  })
+})
+
+describe('CARD_ADJUSTMENT_JSON_SCHEMA', () => {
+  it('names every key the response parser reads, and requires none of them', () => {
+    expect(Object.keys(CARD_ADJUSTMENT_JSON_SCHEMA.properties).sort()).toEqual(
+      Object.keys(cardAdjustmentResponseSchema.shape).sort(),
+    )
+    expect(CARD_ADJUSTMENT_JSON_SCHEMA).not.toHaveProperty('required')
   })
 })

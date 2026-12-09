@@ -20,17 +20,6 @@ const instance: AxiosInstance = axios.create({
 
 let refreshPromise: Promise<string> | null = null
 
-async function refreshAccessToken(): Promise<string> {
-  const res = await axios.post<{ accessToken: string }>(
-    `${import.meta.env.VITE_API_BASE_URL}/auth/refresh`,
-    {},
-    { withCredentials: true },
-  )
-  const auth = useAuthStore()
-  auth.setAccessToken(res.data.accessToken)
-  return res.data.accessToken
-}
-
 // i18n key for a failure of our own API or the network; null when the caller has to explain it.
 export function requestErrorKey(error: unknown): string | null {
   if (!axios.isAxiosError(error)) return null
@@ -72,18 +61,20 @@ instance.interceptors.response.use(
 
     if (error.response?.status === 401 && original && !original._retry) {
       if (original.url?.endsWith('/auth/refresh')) {
-        auth.clear()
+        auth.expire()
         return Promise.reject(error)
       }
       original._retry = true
       try {
-        refreshPromise ??= refreshAccessToken()
+        refreshPromise ??= auth.refresh()
         const token = await refreshPromise
         original.headers = original.headers ?? {}
         ;(original.headers as Record<string, string>)['Authorization'] = `Bearer ${token}`
         return instance(original)
       } catch (refreshErr) {
-        auth.clear()
+        // Only a 401 says the session is over; any other failure can succeed on a later try.
+        if (axios.isAxiosError(refreshErr) && refreshErr.response?.status === 401) auth.expire()
+        else if (!original.skipErrorToast) toastRequestError(refreshErr)
         return Promise.reject(refreshErr)
       } finally {
         refreshPromise = null

@@ -6,7 +6,8 @@
     "close": "關閉",
     "loading": "載入中",
     "none": "無",
-    "optional": "選填"
+    "optional": "選填",
+    "retry": "重試"
   },
   "app": {
     "title": "Anki-Sprache"
@@ -208,6 +209,7 @@
     "goHome": "回首頁"
   },
   "errors": {
+    "sessionCheckFailed": "無法確認登入狀態，請檢查網路連線後再試一次。",
     "tooManyRequests": "請求過於頻繁 — 請稍慢一點",
     "tooManyRequestsRetry": "請求過於頻繁 — 請約 {minutes} 分鐘後再試",
     "serverError": "伺服器錯誤，請再試一次",

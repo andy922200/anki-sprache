@@ -24,6 +24,22 @@ export const cardAdjustmentResponseSchema = z.object({
 })
 export type CardAdjustmentResponse = z.infer<typeof cardAdjustmentResponseSchema>
 
+// What Gemini is held to (see WORD_ENTRIES_JSON_SCHEMA). The prompt names which keys to return,
+// so none is required here.
+const TRANSLATED_SENTENCE = {
+  type: 'object',
+  properties: { text: { type: 'string' }, translation: { type: 'string' } },
+  required: ['text', 'translation'],
+}
+export const CARD_ADJUSTMENT_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    cardTranslation: { type: 'string' },
+    newExamples: { type: 'array', maxItems: EXAMPLES_PER_LEVEL_MAX, items: TRANSLATED_SENTENCE },
+    existingExampleTranslations: { type: 'array', items: TRANSLATED_SENTENCE },
+  },
+}
+
 export interface BuildCardAdjustmentPromptInput {
   targetLanguageCode: string
   targetLanguageName: string

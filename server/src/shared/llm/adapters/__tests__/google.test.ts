@@ -80,6 +80,32 @@ describe('Google adapter', () => {
     })
   })
 
+  it('holds the reply to the JSON schema the caller gives', async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond(200, { candidates: [{ content: { role: 'model', parts: [{ text: '{}' }] } }] }),
+    )
+    const jsonSchema = { type: 'object', properties: { a: { type: 'string' } }, required: ['a'] }
+
+    await adapter().complete({ system: 'sys', user: 'usr', jsonSchema })
+
+    const request = new Request(...fetchMock.mock.calls[0]!)
+    expect(await request.json()).toMatchObject({
+      generationConfig: { responseMimeType: 'application/json', responseJsonSchema: jsonSchema },
+    })
+  })
+
+  it('sends no schema when the caller gives none', async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond(200, { candidates: [{ content: { role: 'model', parts: [{ text: '{}' }] } }] }),
+    )
+
+    await adapter().complete({ system: 'sys', user: 'usr' })
+
+    const request = new Request(...fetchMock.mock.calls[0]!)
+    const body = (await request.json()) as { generationConfig: object }
+    expect(body.generationConfig).not.toHaveProperty('responseJsonSchema')
+  })
+
   it.each([
     [401, 'LLM_API_KEY_INVALID'],
     [429, 'LLM_RATE_LIMITED'],

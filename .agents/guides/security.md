@@ -22,7 +22,7 @@
 
 驗證路徑：`server/src/modules/auth/auth.service.ts`、`server/src/shared/plugins/auth.plugin.ts`。
 
-前端在收到 401 時由 `composables/useAxios.ts` 透過單一共享的 `refreshPromise` 呼叫 `/auth/refresh`，避免並發重複輪替。
+前端在收到 401 時由 `composables/useAxios.ts` 透過單一共享的 `refreshPromise` 呼叫 `/auth/refresh`，避免並發重複輪替。實際請求在 `auth.refresh()`（有 15 秒逾時），並用 Web Locks（`navigator.locks`）讓多個分頁輪流換 token，避免後到的分頁拿已撤銷的舊 token 而被登出；只有 refresh 回 401 才清除登入狀態，5xx、429、斷線則保留並提示。
 
 ## BYOK AES-256-GCM 加密
 
