@@ -6,7 +6,8 @@
     "close": "Close",
     "loading": "Loading",
     "none": "None",
-    "optional": "optional"
+    "optional": "optional",
+    "retry": "Retry"
   },
   "app": {
     "title": "Anki-Sprache"
@@ -208,6 +209,7 @@
     "goHome": "Go home"
   },
   "errors": {
+    "sessionCheckFailed": "We couldn't check your sign-in. Check your connection and try again.",
     "tooManyRequests": "Too many requests — slow down",
     "tooManyRequestsRetry": "Too many requests — try again in about {minutes} min",
     "serverError": "Server error, please try again",
