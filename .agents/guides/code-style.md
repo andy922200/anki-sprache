@@ -10,7 +10,7 @@
 
 | Workspace | Linter | Formatter | 設定檔 |
 |---|---|---|---|
-| `app/`（Vue 3 + TS） | ESLint 10（flat config） | Prettier 3.8 | `app/eslint.config.mjs`、根 `.prettierrc` |
+| `app/`（Vue 3 + TS） | ESLint 10（flat config） | Prettier 3.10 | `app/eslint.config.mjs`、根 `.prettierrc` |
 | `server/`（Fastify + TS） | Biome 2 | Biome 2（一站式） | `server/biome.json` |
 
 **前端 ESLint**（`app/eslint.config.mjs`）：

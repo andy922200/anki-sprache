@@ -27,7 +27,7 @@
 
 ## 既有工具必用
 
-- **FSRS 排程**：一切 `UserCardState` 更新必經 `server/src/shared/fsrs/scheduler.ts`；前端**不得**自行計算下次到期日。`elapsed_days` 已在 scheduler 內部以 `(now - last_review)` 即時計算，**不要**新增回對應的 Prisma 欄位（ts-fsrs v5 已標 `@deprecated`、v6 將移除）。
+- **FSRS 排程**：一切 `UserCardState` 更新必經 `server/src/shared/fsrs/scheduler.ts`；前端**不得**自行計算下次到期日。ts-fsrs 6 已移除 `elapsed_days`，不需要這個欄位，**不要**新增對應的 Prisma 欄位。
 - **複習寫入**：`POST /reviews` 對 `UserCardState` 一律有條件寫入（`updateMany` 帶讀到的 `reps`，新卡用 `createMany({ skipDuplicates: true })`），寫入筆數為 0 表示另一個請求先到：不寫 `ReviewLog`，回 200 與已存的狀態。晚到的重複請求靠前端送的 `reps`（它顯示該卡時的複習次數）：和資料庫不同**且卡片尚未到期**就同樣不寫入；已到期代表是新的一次複習，照常寫。`reps` 為選填，舊版頁面不送時照舊處理。
 - **BullMQ Queue**：新增佇列於 `shared/plugins/bullmq.plugin.ts` 註冊；生成類任務必搭 Redis 鎖避免同 `userId + date` 重複執行，一律用 `shared/lock/redisLock.ts` 的 `acquireLock()`，不要直接 `SET ... NX` 再 `DEL`：它以隨機 token 當值、工作進行中每 TTL 的三分之一續期（所以 TTL 不必涵蓋 LLM 的最壞耗時，行程當掉後最多一個 TTL 就釋放），`release()` 只刪自己持有的鎖。worker 收到停止訊號後最多等 `SHUTDOWN_DEADLINE_MS`（`shared/process/shutdown.ts`）就結束：Redis 連不上時 BullMQ 的 `close()` 永遠不會完成。超過時間的工作由 BullMQ 當作 stalled 重跑。
 - **LLM 呼叫**：統一透過 `shared/llm/llmClient.ts` 工廠 + `retry.ts` 指數退避，prompt 放 `shared/llm/prompts/`；每次呼叫都必須寫入 `LlmUsageLog`（成功 / 失敗皆是）。回覆已收到卻讀不出來時，失敗紀錄也要帶上該次的 token（供應商照樣計費）；請求本身失敗才沒有 token。
