@@ -27,11 +27,11 @@
 |---|---|
 | Monorepo | pnpm workspaces（`app/` + `server/`），pnpm 10.33.2 |
 | Frontend | Vue 3.5、TypeScript 6、Vite 8（Rolldown）、Tailwind CSS 4、Pinia 4、Vue Router 5、vue-i18n 11、Axios 1.21 |
-| Backend | Fastify 5.12、Prisma 7（Rust-free + driver adapter）、PostgreSQL 18、Redis 7、BullMQ 6、ts-fsrs 5.3、Zod 4、Pino 10、jsonwebtoken 9 |
+| Backend | Fastify 5.12、Prisma 7（Rust-free + driver adapter）、PostgreSQL 18、Redis 7、BullMQ 6、ts-fsrs 6.0、Zod 4、Pino 10、jsonwebtoken 9 |
 | LLM SDKs | `@anthropic-ai/sdk` 1、`openai` 7、`@google/genai` 3、`google-auth-library` 11 |
 | 音檔 | Google Cloud Text-to-Speech（REST）、Cloudflare R2（經 `@aws-sdk/client-s3`） |
 | 安全 | `@fastify/helmet`、`@fastify/cors` 11、`@fastify/rate-limit`、`@fastify/cookie`、AES-256-GCM |
-| 風格 / Lint | ESLint 10 + Prettier 3.8（前端）、Biome 2（後端）、EditorConfig |
+| 風格 / Lint | ESLint 10 + Prettier 3.10（前端）、Biome 2（後端）、EditorConfig |
 | 測試 | Vitest 5、happy-dom 21（前端）|
 | 容器 | Docker Compose（dev：postgres + redis） |
 
@@ -89,7 +89,7 @@ anki-sprache/
 - **Prisma 7**：Rust-free / driver-adapter 架構。`datasource` block 不允許 `url`（要搬去 `prisma.config.ts`）；generator 是 `prisma-client` 而非 `prisma-client-js`，且必須指定 `output`。任何升級只要碰到 Prisma，都要重跑 `pnpm --filter ./server exec prisma generate`。
 - **Zod 4** + **fastify-type-provider-zod 7**：`z.string().email()` / `z.string().url()` 已被替換為頂層 `z.email()` / `z.url()`；fastify 的驗證失敗用官方 guard 判別，見 [backend.md](./backend.md)「Fastify 後端」。
 - **Vite 8**：Rolldown 引擎，build 速度快且 chunk 切得更細。我們沒用 `import.meta.hot.accept`，升級沒碰到破壞性變更；CSS 預設 minifier 變成 Lightning CSS。
-- **ts-fsrs 停在 5**：6 的型別與間隔的亂數有破壞性變更，升級要另外評估。`Card.elapsed_days` 已 `@deprecated`，`scheduler.ts` 中該 input 是即時計算的。
+- **ts-fsrs 6 仍用舊的 `FSRS` 類別**：它在 6 標為 deprecated，但仍是 FSRS-6 模型，排程結果與 5 相同（升級時以 75,000 次評分比對過：只有學習中的 HARD 早 30 秒、間隔不再超過 `maximum_interval`，fuzz 的隨機偏移換了種子）。若日後改用新的 `DefaultScheduler`，要明確選模型，預設可能不是 FSRS-6，排程會變。
 - **TypeScript 停在 6**：`typescript-eslint` 只支援到 6.0。**`@types/node` 停在 24**：跟著執行環境的 Node 版本。
 - **Anthropic 不送 `temperature`**：`@anthropic-ai/sdk` 1.x 用的 API 版本 `2026-10-21` 收到它會回 400（Claude 4.7 以後的模型也只收預設值）；`adapters/anthropic.ts` 勿比照 OpenAI / Google 加回去。
 - **`@google/genai`**：預設打 `v1` 端點，`shared/llm/adapters/google.ts` 刻意固定 `v1beta`（使用者可自訂模型，preview 模型只在 `v1beta`）。不給 `retryOptions`，重試只走 `retryable()`。

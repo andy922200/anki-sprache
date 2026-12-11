@@ -6,6 +6,7 @@ import {
 } from '@/config/limits.config.js'
 import { Gender, PartOfSpeech } from '@/generated/prisma/enums.js'
 import { hasGenderForms } from '@/shared/languages/genderForms.js'
+import { refineIpa } from '@/shared/languages/ipa.js'
 import { isOffVariety, targetLanguageForPrompt } from '@/shared/languages/varieties.js'
 import { LLM_REQUEST_TIMEOUT_MS } from '@/shared/llm/limits.js'
 import { genderSchema, partOfSpeechSchema } from '@/shared/schemas/enums.js'
@@ -124,9 +125,10 @@ export function buildWordItemSchema(targetLanguageCode: string) {
   // Defense in depth: even with the prompt rule, models occasionally emit
   // "die Stadt" for a noun lemma or "[fɛɐ̯]" for an IPA. The transform strips
   // the article (so the (languageCode, lemma, pos) unique constraint dedups)
-  // and normalizes IPA to /…/ so DB never sees mixed conventions.
+  // and normalizes IPA to /…/ so DB never sees mixed conventions. `refineIpa` then applies the
+  // language's own notation and drops an IPA that cannot be the word's.
   return z.object(baseFields).transform((item) => {
-    const ipa = normalizeIpa(item.ipa)
+    const ipa = refineIpa(targetLanguageCode, item.lemma, normalizeIpa(item.ipa))
     const split = splitNounArticle(item.lemma, item.pos, conv)
     if (!split) {
       return { ...item, ipa }

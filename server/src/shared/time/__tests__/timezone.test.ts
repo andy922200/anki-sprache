@@ -7,14 +7,12 @@ import {
 } from '../timezone.js'
 
 describe('isValidTimezone', () => {
-  it.each([
-    'UTC',
-    'Asia/Taipei',
-    'America/New_York',
-    'America/Argentina/Buenos_Aires',
-  ])('accepts %s', (tz) => {
-    expect(isValidTimezone(tz)).toBe(true)
-  })
+  it.each(['UTC', 'Asia/Taipei', 'America/New_York', 'America/Argentina/Buenos_Aires'])(
+    'accepts %s',
+    (tz) => {
+      expect(isValidTimezone(tz)).toBe(true)
+    },
+  )
 
   it('accepts aliases the engine knows, so a browser and this server can differ on spelling', () => {
     expect(isValidTimezone('Asia/Calcutta')).toBe(true)
@@ -59,17 +57,12 @@ describe('parseFixedOffset', () => {
     expect(parseFixedOffset(raw)).toBe(expected)
   })
 
-  it.each([
-    'Asia/Taipei',
-    'UTC',
-    'GMT',
-    '8',
-    'UTC+99',
-    'UTC+8:75',
-    '',
-  ])('returns null for %s', (raw) => {
-    expect(parseFixedOffset(raw)).toBeNull()
-  })
+  it.each(['Asia/Taipei', 'UTC', 'GMT', '8', 'UTC+99', 'UTC+8:75', ''])(
+    'returns null for %s',
+    (raw) => {
+      expect(parseFixedOffset(raw)).toBeNull()
+    },
+  )
 })
 
 describe('planTimezoneFix', () => {

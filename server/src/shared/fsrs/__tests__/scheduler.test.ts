@@ -30,9 +30,9 @@ function reviewCard(overrides: Partial<Current> = {}): Current {
 describe('first review of a card', () => {
   it.each([
     ['AGAIN', 1],
-    ['HARD', 6],
+    ['HARD', 5.5],
     ['GOOD', 10],
-  ] as const)('%s keeps it in learning, back in %i minutes', (rating, minutes) => {
+  ] as const)('%s keeps it in learning, back in %s minutes', (rating, minutes) => {
     const { nextState, snapshot } = scheduleReview(null, rating, NOW)
 
     expect(nextState).toMatchObject({

@@ -272,8 +272,7 @@ async function save() {
       <p class="mt-3 text-sm text-ink-muted">
         {{ t('settings.manageKeys') }}
         <RouterLink class="text-brand-500 underline" to="/settings/api-keys">
-          {{ t('settings.apiKeysLink') }} </RouterLink
-        >.
+          {{ t('settings.apiKeysLink') }} </RouterLink>.
         {{ t('settings.modelDocsHint') }}
       </p>
     </AppCard>

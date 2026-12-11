@@ -31,16 +31,19 @@ describe('buildWordItemSchema', () => {
     ['der Zug', 'Zug', 'MASCULINE'],
     ['die Stadt', 'Stadt', 'FEMININE'],
     ['das Kind', 'Kind', 'NEUTER'],
-  ] as const)('strips the German article from %j to %s and maps it to %s', (lemma, stripped, gender) => {
-    const out = buildWordItemSchema('de').parse({
-      lemma,
-      pos: 'NOUN',
-      translation: 'x',
-      sentences: baseSentences,
-    })
-    expect(out.lemma).toBe(stripped)
-    expect(out.gender).toBe(gender)
-  })
+  ] as const)(
+    'strips the German article from %j to %s and maps it to %s',
+    (lemma, stripped, gender) => {
+      const out = buildWordItemSchema('de').parse({
+        lemma,
+        pos: 'NOUN',
+        translation: 'x',
+        sentences: baseSentences,
+      })
+      expect(out.lemma).toBe(stripped)
+      expect(out.gender).toBe(gender)
+    },
+  )
 
   it('rejects the old German article values as a gender', () => {
     const result = buildWordItemSchema('de').safeParse({
@@ -134,16 +137,19 @@ describe('buildWordItemSchema', () => {
     ['fr', 'La Maison', 'Maison', 'FEMININE'],
     ['es', 'el libro', 'libro', 'MASCULINE'],
     ['es', 'la casa', 'casa', 'FEMININE'],
-  ] as const)('strips the %s article from %j and maps it to a gender', (lang, lemma, stripped, gender) => {
-    const out = buildWordItemSchema(lang).parse({
-      lemma,
-      pos: 'NOUN',
-      translation: 'x',
-      sentences: baseSentences,
-    })
-    expect(out.lemma).toBe(stripped)
-    expect(out.gender).toBe(gender)
-  })
+  ] as const)(
+    'strips the %s article from %j and maps it to a gender',
+    (lang, lemma, stripped, gender) => {
+      const out = buildWordItemSchema(lang).parse({
+        lemma,
+        pos: 'NOUN',
+        translation: 'x',
+        sentences: baseSentences,
+      })
+      expect(out.lemma).toBe(stripped)
+      expect(out.gender).toBe(gender)
+    },
+  )
 
   it('strips the elided French article but leaves the gender to the LLM', () => {
     const withGender = buildWordItemSchema('fr').parse({
@@ -201,6 +207,21 @@ describe('buildWordItemSchema', () => {
       sentences: baseSentences,
     })
     expect(out.ipa).toBe('/kæt/')
+  })
+
+  it('writes a Portuguese IPA in the deck notation and drops one that cannot be the word', () => {
+    const parse = (lemma: string, ipa: string) =>
+      buildWordItemSchema('pt').parse({
+        lemma,
+        pos: 'NOUN',
+        ipa,
+        translation: 'x',
+        sentences: baseSentences,
+      })
+    expect(parse('frigorífico', '[fɾiɣuˈɾifiku]').ipa).toBe('/fɾiɡuˈɾifiku/')
+    expect(parse('comboio', '/kõˈbojlu/').ipa).toBeNull()
+    // the rest of the entry is kept
+    expect(parse('comboio', '/kõˈbojlu/').lemma).toBe('comboio')
   })
 })
 

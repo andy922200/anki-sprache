@@ -209,20 +209,23 @@ describe('ensureCardExamples', () => {
   it.each([
     ['is not JSON', 'sorry, no'],
     ['lacks the required examples', '{}'],
-  ])('still counts the tokens of a reply that %s, since the provider bills them', async (_case, content) => {
-    impl = async () => ({ content, promptTokens: 30, completionTokens: 12 })
-    const { run, usage } = setup({ examples: [] })
-    await run().catch(() => undefined)
+  ])(
+    'still counts the tokens of a reply that %s, since the provider bills them',
+    async (_case, content) => {
+      impl = async () => ({ content, promptTokens: 30, completionTokens: 12 })
+      const { run, usage } = setup({ examples: [] })
+      await run().catch(() => undefined)
 
-    expect(usage).toEqual([
-      expect.objectContaining({
-        success: false,
-        errorCode: 'LLM_INVALID_RESPONSE',
-        promptTokens: 30,
-        completionTokens: 12,
-      }),
-    ])
-  })
+      expect(usage).toEqual([
+        expect.objectContaining({
+          success: false,
+          errorCode: 'LLM_INVALID_RESPONSE',
+          promptTokens: 30,
+          completionTokens: 12,
+        }),
+      ])
+    },
+  )
 })
 
 describe('toLlmRequestError', () => {

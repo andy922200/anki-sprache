@@ -75,9 +75,12 @@ describe('genderArticle', () => {
       ['FEMININE', 'haie', 'la'],
       ['FEMININE', 'hâte', 'la'],
       ['FEMININE', 'hauteur', 'la'],
-    ] as const)('keeps the full article before the aspirated h in %s %s', (gender, lemma, article) => {
-      expect(genderArticle('fr', gender, lemma)).toBe(article)
-    })
+    ] as const)(
+      'keeps the full article before the aspirated h in %s %s',
+      (gender, lemma, article) => {
+        expect(genderArticle('fr', gender, lemma)).toBe(article)
+      },
+    )
 
     it.each([
       ['MASCULINE', 'yaourt', 'le'],
