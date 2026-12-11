@@ -208,6 +208,21 @@ describe('buildWordItemSchema', () => {
     })
     expect(out.ipa).toBe('/kæt/')
   })
+
+  it('writes a Portuguese IPA in the deck notation and drops one that cannot be the word', () => {
+    const parse = (lemma: string, ipa: string) =>
+      buildWordItemSchema('pt').parse({
+        lemma,
+        pos: 'NOUN',
+        ipa,
+        translation: 'x',
+        sentences: baseSentences,
+      })
+    expect(parse('frigorífico', '[fɾiɣuˈɾifiku]').ipa).toBe('/fɾiɡuˈɾifiku/')
+    expect(parse('comboio', '/kõˈbojlu/').ipa).toBeNull()
+    // the rest of the entry is kept
+    expect(parse('comboio', '/kõˈbojlu/').lemma).toBe('comboio')
+  })
 })
 
 describe('normalizeIpa', () => {
