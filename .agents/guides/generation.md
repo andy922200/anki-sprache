@@ -14,6 +14,7 @@
 - LLM 提的字只在「使用者自己已有」時才被拒；全站已有但使用者沒有的字會沿用並補翻譯 / 例句（`backfillCard`）。prompt 不帶詞庫，靠事後比對。
 - 不值得做成卡的候選字在程式裡濾掉（prompt 也要求過，但模型不一定照做）：冠詞（`pos` 為 `ARTICLE`）直接跳過、不算被拒；葡、西文的形容詞與感嘆詞，使用者已有另一個性別的字形（`obrigado` / `obrigada`）視為已學過。規則在 `shared/languages/genderForms.ts`，只看 -o / -a，名詞不套用。
 - 目標語言的變體（葡文只教葡萄牙的葡語）：prompt 的 `varietyLine` 會列出不能用的巴西詞與進行式寫法，但模型不一定照做，所以回覆解析時再用 `shared/languages/varieties.ts` 的 `isOffVariety` 濾一次——候選字與單字詞條是巴西詞就整筆丟掉，例句含巴西詞或 `estar` + 現在分詞就丟掉該句，單字剩不到一句也丟掉；補例句（`ensureCardExamples`）同樣濾掉，濾完沒有就回 `LLM_INVALID_RESPONSE`。要新增禁用詞請改 `BRAZILIAN_WORDS` 並補測試。IPA 在 prompt 中要求用里斯本的發音；回覆解析時再經 `shared/languages/ipa.ts` 的 `refineIpa`（葡語）：`ɣ`/半形 `g` 統一成 `ɡ`、`ɫ` 成 `l`、去音節點，並檢查 IPA 的輔音符號在拼寫裡有對應字母（例如 `comboio` 不能有 `l`），不符就把該詞條的 `ipa` 設成 `null`（詞條其餘照存）。母音錯誤抓不到；要新增語言的規則就在 `IPA_RULES` 加一項並補測試。
+- 母語的寫法（中文翻譯要是台灣的正體中文，不是粵語）：模型偶爾會把翻譯寫成粵語（「你住喺邊度？」），回覆解析時用 `shared/languages/nativeWriting.ts` 的 `isOffNativeWriting` 濾一次——含粵語專用字（`喺嘅咗冇哋啲佢` 等、`幾多`、非「關係」的 `係`）的例句翻譯就丟掉該句，單字詞條的翻譯是粵語或沒剩例句就整筆丟掉；補例句（`ensureCardExamples`）同樣濾掉，濾完沒有就回 `LLM_INVALID_RESPONSE`。只擋粵語專用字，不認得的亂字（如 `Ondeetas`）抓不到。
 - 一張都湊不到須丟 `NoNewWordsError` 且**不寫空的今日記錄**（否則今天會被誤判為已完成）；worker 以 `UnrecoverableError` 不自動重試。
 - 避開清單：候選清單那次請求的 `Avoid these lemmas` 帶最近被拒的字（Redis，最多 `MAX_REJECTED_WORDS_TO_AVOID`）與使用者在目標語言已有的字（最新的優先，最多 `MAX_LEARNED_WORDS_TO_AVOID`）。它只用來減少浪費的候選字，把關靠資料庫比對。
 - 回報給頁面的被拒字最多 `MAX_LEARNED_WORDS_SHOWN` 個（確認框會全部列出），Redis 仍記全部。

@@ -7,6 +7,7 @@ import {
 import { Gender, PartOfSpeech } from '@/generated/prisma/enums.js'
 import { hasGenderForms } from '@/shared/languages/genderForms.js'
 import { refineIpa } from '@/shared/languages/ipa.js'
+import { isOffNativeWriting } from '@/shared/languages/nativeWriting.js'
 import { isOffVariety, targetLanguageForPrompt } from '@/shared/languages/varieties.js'
 import { LLM_REQUEST_TIMEOUT_MS } from '@/shared/llm/limits.js'
 import { genderSchema, partOfSpeechSchema } from '@/shared/schemas/enums.js'
@@ -143,15 +144,21 @@ export function buildWordItemSchema(targetLanguageCode: string) {
   })
 }
 
-export function buildWordResponseSchema(targetLanguageCode: string) {
+export function buildWordResponseSchema(targetLanguageCode: string, nativeLanguageCode: string) {
   // Prompts ask for one variety of the language, but a model sometimes slips: such a sentence is
   // dropped, and an entry left with no sentence, or whose word is the other variety's, with it.
+  // The same goes for a translation written in another variety of the native language.
   const inVariety = (text: string) => !isOffVariety(targetLanguageCode, text)
+  const inNativeWriting = (text: string) => !isOffNativeWriting(nativeLanguageCode, text)
   return z.object({
     words: z.array(buildWordItemSchema(targetLanguageCode)).transform((words) =>
       words.flatMap((word) => {
-        const sentences = word.sentences.filter((s) => inVariety(s.text))
-        return inVariety(word.lemma) && sentences.length > 0 ? [{ ...word, sentences }] : []
+        const sentences = word.sentences.filter(
+          (s) => inVariety(s.text) && inNativeWriting(s.translation),
+        )
+        return inVariety(word.lemma) && inNativeWriting(word.translation) && sentences.length > 0
+          ? [{ ...word, sentences }]
+          : []
       }),
     ),
   })

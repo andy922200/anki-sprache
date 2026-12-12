@@ -3,6 +3,7 @@ import { EXAMPLES_PER_LEVEL_TARGET } from '@/config/limits.config.js'
 import type { CEFR, PrismaClient } from '@/generated/prisma/client.js'
 import { invalidateDueCards } from '@/shared/cache/dueCards.js'
 import { pruneExamples } from '@/shared/audio/pruneExamples.js'
+import { isOffNativeWriting } from '@/shared/languages/nativeWriting.js'
 import { isOffVariety } from '@/shared/languages/varieties.js'
 import { LlmRequestError, toLlmRequestError } from '@/shared/llm/errors.js'
 import { acquireLock } from '@/shared/lock/redisLock.js'
@@ -181,14 +182,22 @@ export async function ensureCardExamples(
     }
 
     const byText = new Map(gaps.existingNeedTranslation.map((e) => [e.text, e.id]))
-    const cardTx = gaps.needCardTranslation ? data.cardTranslation : undefined
+    const inNativeWriting = (translation: string) => !isOffNativeWriting(native, translation)
+    const cardTx =
+      gaps.needCardTranslation && data.cardTranslation && inNativeWriting(data.cardTranslation)
+        ? data.cardTranslation
+        : undefined
     const newExamples = gaps.needNewExamples
       ? (data.newExamples ?? [])
-          .filter((sentence) => !isOffVariety(settings.targetLanguageCode, sentence.text))
+          .filter(
+            (sentence) =>
+              !isOffVariety(settings.targetLanguageCode, sentence.text) &&
+              inNativeWriting(sentence.translation),
+          )
           .slice(0, EXAMPLES_PER_LEVEL_TARGET)
       : []
-    const existingTranslations = (data.existingExampleTranslations ?? []).filter((row) =>
-      byText.has(row.text),
+    const existingTranslations = (data.existingExampleTranslations ?? []).filter(
+      (row) => byText.has(row.text) && inNativeWriting(row.translation),
     )
 
     const missedRequiredField =

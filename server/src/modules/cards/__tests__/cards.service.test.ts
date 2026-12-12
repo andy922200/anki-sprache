@@ -39,6 +39,7 @@ function setup(opts: {
   translations?: string[]
   examples?: FakeExample[]
   target?: { code: string; name: string }
+  native?: { code: string; name: string }
 }) {
   const card = {
     lemma: 'Haus',
@@ -60,12 +61,12 @@ function setup(opts: {
     userSettings: {
       findUniqueOrThrow: vi.fn(async () => ({
         cefrLevel: 'B1',
-        nativeLanguageCode: 'en',
+        nativeLanguageCode: opts.native?.code ?? 'en',
         preferredLlmProvider: 'OPENAI',
         preferredLlmModel: null,
         targetLanguageCode: opts.target?.code ?? 'de',
         targetLanguage: { name: opts.target?.name ?? 'German' },
-        nativeLanguage: { name: 'English' },
+        nativeLanguage: { name: opts.native?.name ?? 'English' },
       })),
     },
     vocabularyCard: { findUniqueOrThrow: vi.fn(async () => card) },
@@ -195,6 +196,63 @@ describe('ensureCardExamples', () => {
 
     expect((err as Error).message).toBe('LLM_INVALID_RESPONSE')
     expect(prisma.$transaction).not.toHaveBeenCalled()
+  })
+
+  describe('when the translations are for a Chinese reader', () => {
+    const chinese = { native: { code: 'zh', name: 'Traditional Chinese' }, translations: ['zh'] }
+
+    it('saves only the examples translated into Mandarin, not Cantonese', async () => {
+      impl = async () => ({
+        content: JSON.stringify({
+          newExamples: [
+            { text: 'Onde moras?', translation: '你住喺邊度？' },
+            { text: 'O sol é amarelo.', translation: '太陽是黃色的。' },
+          ],
+        }),
+        promptTokens: 1,
+        completionTokens: 1,
+      })
+      const { run, created } = setup({ examples: [], ...chinese })
+
+      await run()
+
+      expect(created).toHaveLength(1)
+      expect(created[0]).toMatchObject({ data: { text: 'O sol é amarelo.' } })
+    })
+
+    it('rejects the response when every new example is translated into Cantonese', async () => {
+      impl = async () => ({
+        content: JSON.stringify({
+          newExamples: [{ text: 'Onde moras?', translation: '你住喺邊度？' }],
+        }),
+        promptTokens: 1,
+        completionTokens: 1,
+      })
+      const { run, prisma } = setup({ examples: [], ...chinese })
+
+      const err = await run().catch((e: unknown) => e)
+
+      expect((err as Error).message).toBe('LLM_INVALID_RESPONSE')
+      expect(prisma.$transaction).not.toHaveBeenCalled()
+    })
+
+    it('does not save a Cantonese translation of the card itself', async () => {
+      impl = async () => ({
+        content: JSON.stringify({ cardTranslation: '黃色嘅' }),
+        promptTokens: 1,
+        completionTokens: 1,
+      })
+      const { run, prisma } = setup({
+        examples: [],
+        native: chinese.native,
+        translations: [],
+      })
+
+      const err = await run().catch((e: unknown) => e)
+
+      expect((err as Error).message).toBe('LLM_INVALID_RESPONSE')
+      expect(prisma.$transaction).not.toHaveBeenCalled()
+    })
   })
 
   it('rejects a response missing required examples', async () => {
