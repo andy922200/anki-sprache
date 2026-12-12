@@ -684,7 +684,10 @@ async function requestEntries(
     ...dailyWordsBudget(p.words.length),
     jsonSchema: WORD_ENTRIES_JSON_SCHEMA,
   }
-  const schema = buildWordResponseSchema(p.settings.targetLanguageCode)
+  const schema = buildWordResponseSchema(
+    p.settings.targetLanguageCode,
+    p.settings.nativeLanguageCode,
+  )
   return (await requestJson(prisma, adapter, { userId: p.userId, input, schema })).words
 }
 

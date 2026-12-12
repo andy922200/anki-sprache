@@ -377,14 +377,54 @@ describe('buildCandidateResponseSchema', () => {
 })
 
 describe('buildWordResponseSchema', () => {
-  const entry = (lemma: string, sentences: string[]) => ({
+  const entry = (lemma: string, sentences: string[], translation = 'x') => ({
     lemma,
     pos: 'NOUN',
-    translation: 'x',
+    translation,
     sentences: sentences.map((text) => ({ text, translation: 'y' })),
   })
-  const parse = (code: string, words: unknown[]) =>
-    buildWordResponseSchema(code).parse({ words }).words
+  const parse = (code: string, words: unknown[], native = 'en') =>
+    buildWordResponseSchema(code, native).parse({ words }).words
+
+  describe('with Chinese translations', () => {
+    const sentence = (text: string, translation: string) => ({ text, translation })
+    const withTranslations = (translation: string, sentences: ReturnType<typeof sentence>[]) => ({
+      lemma: 'amarelo',
+      pos: 'ADJECTIVE',
+      translation,
+      sentences,
+    })
+
+    it('drops a sentence translated into Cantonese and keeps the entry', () => {
+      const words = parse(
+        'pt',
+        [
+          withTranslations('黃色', [
+            sentence('O sol é amarelo.', '太陽係黃色嘅。'),
+            sentence('Eu tenho um carro amarelo.', '我有一輛黃色的車。'),
+          ]),
+        ],
+        'zh',
+      )
+      expect(words).toHaveLength(1)
+      expect(words[0]!.sentences.map((s) => s.text)).toEqual(['Eu tenho um carro amarelo.'])
+    })
+
+    it('drops an entry with no sentence left, or whose own translation is Cantonese', () => {
+      expect(
+        parse('pt', [withTranslations('黃色', [sentence('Onde moras?', '你住喺邊度？')])], 'zh'),
+      ).toEqual([])
+      expect(
+        parse('pt', [withTranslations('黃色嘅', [sentence('Onde moras?', '你住在哪裡？')])], 'zh'),
+      ).toEqual([])
+    })
+
+    it('does not touch the translations of a reader of another language', () => {
+      expect(
+        parse('pt', [withTranslations('x', [sentence('Onde moras?', '你住喺邊度？')])], 'en'),
+      ).toHaveLength(1)
+    })
+  })
 
   it('drops an entry whose word is Brazilian', () => {
     const words = parse('pt', [
@@ -465,7 +505,7 @@ describe('the JSON schemas given to a provider that can enforce one', () => {
         },
       ],
     }
-    expect(buildWordResponseSchema('pt').parse(reply).words).toHaveLength(1)
+    expect(buildWordResponseSchema('pt', 'en').parse(reply).words).toHaveLength(1)
   })
 
   it('requires only a lemma per candidate, and a reply of just that is accepted', () => {
