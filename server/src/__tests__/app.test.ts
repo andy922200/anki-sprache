@@ -153,6 +153,17 @@ describe('API docs', () => {
     ])
   })
 
+  it('documents the fixed native language and UI language as single values in the settings request', async () => {
+    const { paths } = (await app.inject({ url: '/docs/json' })).json()
+
+    const schema = paths['/me/settings/'].patch.requestBody.content['application/json'].schema
+
+    expect(schema.properties).toMatchObject({
+      nativeLanguageCode: { type: 'string', enum: ['zh-TW'] },
+      uiLanguage: { type: 'string', enum: ['ZH_TW'] },
+    })
+  })
+
   it('reports the package version, which each release bumps', async () => {
     const { info } = (await app.inject({ url: '/docs/json' })).json<{ info: { version: string } }>()
 

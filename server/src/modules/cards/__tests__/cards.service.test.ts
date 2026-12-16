@@ -199,7 +199,10 @@ describe('ensureCardExamples', () => {
   })
 
   describe('when the translations are for a Chinese reader', () => {
-    const chinese = { native: { code: 'zh', name: 'Traditional Chinese' }, translations: ['zh'] }
+    const chinese = {
+      native: { code: 'zh-TW', name: 'Traditional Chinese' },
+      translations: ['zh-TW'],
+    }
 
     it('saves only the examples translated into Mandarin, not Cantonese', async () => {
       impl = async () => ({

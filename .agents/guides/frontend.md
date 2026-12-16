@@ -25,6 +25,7 @@
 
 - 新增 UI 字串必須同時更新 `app/src/i18n/locales/en.json` 與 `zh-TW.json`，保持鍵結構一致。
 - 元件內以 `const { t } = useI18n()` 後的鍵取值，不硬寫字串（硬性禁令見 [AGENTS.md](../../AGENTS.md)）。
+- 介面語系固定為 `zh-TW`（`i18n/index.ts` 直接設定，不讀 `localStorage` 或瀏覽器語言，也不隨設定 API 切換）。`en.json` 與 `fallbackLocale` 保留但目前不提供選擇，仍須與 `zh-TW.json` 鍵結構一致。
 
 ## 冠詞
 
@@ -57,7 +58,7 @@
 | `/` | `DashboardPage.vue` | 需登入 | — | 每日生成狀態（每 1.5 秒輪詢、最多 10 次，約 15 秒後請使用者重新整理）、LLM 設定檢查、今日目標與實際產生字數、今日卡片預覽、Flip / 選擇題 / 練習模式入口、時區提示（帳號仍是 `UTC` 而瀏覽器在別的時區時，讓使用者改用瀏覽器時區或維持 UTC；選擇「維持 UTC」只在該瀏覽器的 `localStorage` 記一個旗標） | — |
 | `/review` | `ReviewPage.vue` | 需登入 | — | 複習介面；支援 FSRS 正式複習與 Practice 模式；選擇題只拿有翻譯的卡當干擾選項，不足 3 張時出題前先呼叫 LLM 補齊，離開頁面即停止後續呼叫；快速鍵 1–4 評分、Space / Enter 翻面、P 播放單字發音 | `mode=FLIP\|choice`、`practice=true` |
 | `/logbook` | `LogbookPage.vue` | 需登入 | — | 複習紀錄分頁（每頁 50 筆），可按評分與模式篩選 | — |
-| `/settings` | `SettingsPage.vue` | 需登入 | `/settings/api-keys` | 個人資料、目標 / 母語、CEFR、每日新詞數、偏好 LLM Provider + Model、UI 語系（主題不在此頁，由頁首與登入頁的 `ThemeToggle` 切換） | — |
+| `/settings` | `SettingsPage.vue` | 需登入 | `/settings/api-keys` | 個人資料、目標語言（不含繁體中文）、CEFR、每日新詞數、偏好 LLM Provider + Model；母語與介面語系固定，不在此頁選擇，儲存時也不送出（主題不在此頁，由頁首與登入頁的 `ThemeToggle` 切換） | — |
 | `/settings/api-keys` | `ApiKeysPage.vue` | 需登入 | —（Settings 子頁面） | OpenAI / Anthropic / Google API Key 管理；僅顯示 12 字元指紋；新增 / 取代 / 刪除 | — |
 | `/:pathMatch(.*)*` | `NotFoundPage.vue` | 公開 | — | 404 Fallback | — |
 

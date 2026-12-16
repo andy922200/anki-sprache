@@ -244,3 +244,63 @@ describe('upsertUserFromGoogle timezone', () => {
     expect(createdWith(tx).update).not.toHaveProperty('timezone')
   })
 })
+
+describe('upsertUserFromGoogle default settings', () => {
+  const profile = { sub: 'g1', email: 'a@example.com', name: 'Andy' }
+
+  function setupUpsert(existingAccount: { user: object } | null = null) {
+    const tx = {
+      user: { upsert: vi.fn(async () => ({ id: 'u1', email: profile.email })) },
+      oAuthAccount: { create: vi.fn(async () => ({})) },
+      userSettings: { upsert: vi.fn(async () => ({})) },
+    }
+    const prisma = {
+      oAuthAccount: { findUnique: vi.fn(async () => existingAccount) },
+      $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
+    }
+    return { tx, prisma: prisma as unknown as PrismaClient }
+  }
+
+  const settingsUpsert = (tx: ReturnType<typeof setupUpsert>['tx']) =>
+    (
+      tx.userSettings.upsert.mock.calls[0] as unknown as [
+        { create: Record<string, unknown>; update: object },
+      ]
+    )[0]
+
+  it('creates a new account with a Traditional Chinese native language and UI', async () => {
+    const { tx, prisma } = setupUpsert()
+
+    await upsertUserFromGoogle(prisma, profile)
+
+    expect(settingsUpsert(tx).create).toMatchObject({
+      nativeLanguageCode: 'zh-TW',
+      uiLanguage: 'ZH_TW',
+    })
+  })
+
+  it('never starts a new account learning its own native language', async () => {
+    const { tx, prisma } = setupUpsert()
+
+    await upsertUserFromGoogle(prisma, profile)
+
+    const { create } = settingsUpsert(tx)
+    expect(create.targetLanguageCode).not.toBe(create.nativeLanguageCode)
+  })
+
+  it('does not overwrite the settings of an existing email linking a new Google account', async () => {
+    const { tx, prisma } = setupUpsert()
+
+    await upsertUserFromGoogle(prisma, profile)
+
+    expect(settingsUpsert(tx).update).toEqual({})
+  })
+
+  it('does not touch the settings of a user who signs in again', async () => {
+    const { tx, prisma } = setupUpsert({ user: { id: 'u1', email: profile.email } })
+
+    await upsertUserFromGoogle(prisma, profile)
+
+    expect(tx.userSettings.upsert).not.toHaveBeenCalled()
+  })
+})

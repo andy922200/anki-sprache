@@ -7,7 +7,7 @@
 const CANTONESE = /[喺嘅咗冇哋啲佢睇嚟乜嘢嗰啱咁唔咩]|幾多|(?<![關聯體])係/u
 
 const OFF_NATIVE_WRITING: Record<string, RegExp> = {
-  zh: CANTONESE,
+  'zh-TW': CANTONESE,
 }
 
 /** Whether a translation is written in a variety other than the one taught for this native language. */

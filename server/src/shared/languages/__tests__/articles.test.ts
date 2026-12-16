@@ -34,7 +34,7 @@ describe('genderArticle', () => {
 
   it('has no article for a language without articles', () => {
     expect(genderArticle('ja', 'MASCULINE', 'x')).toBeNull()
-    expect(genderArticle('zh', 'FEMININE', 'x')).toBeNull()
+    expect(genderArticle('zh-TW', 'FEMININE', 'x')).toBeNull()
   })
 
   describe('French elision', () => {
