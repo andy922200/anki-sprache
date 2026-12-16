@@ -63,7 +63,7 @@
 | GET | `/me` | ✅ | 個人資料 |
 | PATCH | `/me` | ✅ | `displayName`、`timezone` |
 | GET | `/me/settings` | ✅ | 學習偏好 |
-| PATCH | `/me/settings` | ✅ | 目標 / 母語、CEFR、每日新詞數、待複習上限、LLM 偏好、主題、UI 語系 |
+| PATCH | `/me/settings` | ✅ | 目標語言、CEFR、每日新詞數、待複習上限、LLM 偏好、主題；`nativeLanguageCode` 與 `uiLanguage` 只接受固定值 `zh-TW` / `ZH_TW`（其他值回 400，同值相容）。目標語言不可**變更為** `zh-TW`，且變更目標或母語後兩者不得相同（400）；只檢查有變更的欄位，所以已在學中文的舊帳號仍可儲存其他設定。`GET` 的回應不收緊，舊帳號可能仍是 `en` / `EN` |
 | GET | `/me/llm-keys` | ✅ | 回傳 masked 指紋 |
 | PUT | `/me/llm-keys/:provider` | ✅ | `provider` ∈ {OPENAI, ANTHROPIC, GOOGLE} |
 | DELETE | `/me/llm-keys/:provider` | ✅ | — |

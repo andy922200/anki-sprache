@@ -12,7 +12,7 @@
 
 - **FSRS 間隔重複**：排程由後端 `ts-fsrs` 實作，非 SM-2。
 - **BYOK LLM 每日生成**：使用者自備 API Key（OpenAI / Anthropic / Google Gemini），伺服器以 AES-256-GCM 加密後儲存；每日依使用者時區於當地 04:00 自動生成當日單字卡。
-- **多母語支援**：同一張 `VocabularyCard` 可有多筆 `CardTranslation`（依使用者 `nativeLanguageCode` 動態挑選）。
+- **繁中母語、保留多語資料模型**：目前母語與介面語系固定為繁體中文；同一張 `VocabularyCard` 仍可有多筆 `CardTranslation`（依 `nativeLanguageCode` 挑選）。範圍見 [`learning.md`](.agents/guides/learning.md)。
 - **Google Identity Services 登入**：前端取得 ID Token，後端 `google-auth-library` 驗簽後簽發 JWT（access + refresh rotation）。
 
 pnpm monorepo：`app/`（Vue 3 SPA）+ `server/`（Fastify API + BullMQ worker），後端用 Postgres 18 + Redis 7。
@@ -27,6 +27,8 @@ pnpm monorepo：`app/`（Vue 3 SPA）+ `server/`（Fastify API + BullMQ worker�
 |---|---|
 | 了解架構、目錄結構、技術堆疊、升級依賴 | [`.agents/guides/architecture.md`](.agents/guides/architecture.md) |
 | 跑 build / lint / DB / Docker 指令、執行 `server/scripts/` 維護腳本（首次安裝見 [`README.md`](README.md)） | [`.agents/guides/setup-and-commands.md`](.agents/guides/setup-and-commands.md) |
+| 了解目前學習範圍（母語、介面語系）與已實作的學習規則 | [`.agents/guides/learning.md`](.agents/guides/learning.md) |
+| 記錄或查閱產品 / 架構 / DB / 外部服務的決策理由與替代方案 | [`docs/design-decisions.md`](docs/design-decisions.md) |
 | 寫任何程式碼（Lint、TypeScript、命名、註解） | [`.agents/guides/code-style.md`](.agents/guides/code-style.md) |
 | 改 `app/`（頁面、元件、Pinia store、i18n、Tailwind、路由） | [`.agents/guides/frontend.md`](.agents/guides/frontend.md) |
 | 改 `server/`（路由、Prisma、FSRS、BullMQ、LLM、TTS 音檔、快取、API 清單） | [`.agents/guides/backend.md`](.agents/guides/backend.md) |
@@ -126,7 +128,7 @@ pnpm monorepo：`app/`（Vue 3 SPA）+ `server/`（Fastify API + BullMQ worker�
 - **計畫優先**：非瑣碎任務請先進 Plan mode 撰寫計畫，與使用者對齊後再執行。
 - **最小變更**：修 bug 不做周邊整理；一次性操作不抽 helper；不為假想需求預留擴充點；三行相似程式好過早期抽象。
 - **邊界驗證即可**：內部呼叫信任型別保證；僅在系統邊界（使用者輸入、外部 API）做驗證。
-- **不要新增無必要檔案**：尤其是 `*.md`；計畫 / 決策紀錄一律留在對話裡，不另存檔。
+- **不新增無必要的 Markdown**：優先更新既有文件，同一規範只留一份 canonical、其餘連結引用；重要的產品 / 架構 / DB / 外部服務決策記在 [`docs/design-decisions.md`](docs/design-decisions.md)；暫時性計畫留在對話，除非使用者要求否則不存進 repo。Guide 只描述已實作的現況。
 - **行動謹慎**：不自行 `git push`、不強推、不 `reset --hard`、不刪 branch、不改 CI 去規避測試。破壞性動作一定要先確認。
 - **UI 改動必測**：改前端的話，啟動 dev server 實際操作 golden path 與邊界；不能測就如實說「未進行瀏覽器驗證」。
 
@@ -137,7 +139,7 @@ pnpm monorepo：`app/`（Vue 3 SPA）+ `server/`（Fastify API + BullMQ worker�
 - **秘密使用**：`MASTER_KEY`、`JWT_*_SECRET`、`GOOGLE_CLIENT_ID` 一律以 env 讀取（經 `config/env.config.ts` 校驗）；範例 / 文件一律使用 `change-me-*` 占位。
 - **發版 PR（`dev` → `master`）**：描述會在合併後**原文發成 Release**（見 README「自動發版」）。含 `feat` / `fix` / `perf` 時，描述只寫版本說明（中英雙語，格式依 `release-notes-from-commit` skill），不放測試紀錄、風險檢查等一般 PR 段落；之後 `dev` 再加東西要同步更新描述。不手動改版號、不打 tag。
 - **時區**：FSRS 排程、每日生成 fan-out 皆以使用者 `timezone` 為準；新增時區相關邏輯請使用 `Intl.DateTimeFormat` 或既有的工具函式，勿用裸 `new Date()` 做日界。
-- **多母語**：生成或顯示翻譯時必經 `CardTranslation` / `ExampleSentenceTranslation` 按使用者 `nativeLanguageCode` 挑選，不可假設 `en`。
+- **多母語**：生成或顯示翻譯時必經 `CardTranslation` / `ExampleSentenceTranslation` 按使用者 `nativeLanguageCode` 挑選（目前固定 `zh-TW`），不可假設 `en`。
 
 ---
 
