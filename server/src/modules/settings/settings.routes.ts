@@ -23,15 +23,20 @@ const settingsDto = z.object({
 })
 
 const patchSettingsSchema = z.object({
-  targetLanguageCode: z.string().length(2).optional(),
-  nativeLanguageCode: z.string().length(2).optional(),
+  targetLanguageCode: z
+    .string()
+    .regex(/^[a-z]{2}(-[A-Z]{2})?$/)
+    .optional(),
+  // Native and UI language are fixed. The fixed value is still accepted so a client that sends
+  // back what it read keeps working; anything else is rejected.
+  nativeLanguageCode: z.literal('zh-TW').optional(),
   cefrLevel: cefrSchema.optional(),
   dailyNewCount: z.number().int().min(1).max(MAX_DAILY_NEW_COUNT).optional(),
   maxDueCards: z.number().int().min(1).max(MAX_DUE_CARDS).optional(),
   preferredLlmProvider: llmProviderSchema.nullable().optional(),
   preferredLlmModel: z.string().max(100).nullable().optional(),
   theme: themeSchema.optional(),
-  uiLanguage: uiLanguageSchema.optional(),
+  uiLanguage: z.literal('ZH_TW').optional(),
 })
 
 export const settingsRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -50,18 +55,31 @@ export const settingsRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const userId = req.user!.userId
       const prev = await app.prisma.userSettings.findUniqueOrThrow({ where: { userId } })
+      const targetChanged =
+        req.body.targetLanguageCode !== undefined &&
+        req.body.targetLanguageCode !== prev.targetLanguageCode
+      const nativeChanged =
+        req.body.nativeLanguageCode !== undefined &&
+        req.body.nativeLanguageCode !== prev.nativeLanguageCode
       // Only a changed target must be enabled: users may stay on one disabled since they chose it.
-      if (req.body.targetLanguageCode && req.body.targetLanguageCode !== prev.targetLanguageCode) {
+      if (targetChanged) {
+        // Chinese is the fixed native language, so it can no longer be learned.
+        if (req.body.targetLanguageCode === 'zh-TW') {
+          throw app.httpErrors.badRequest('Language not available')
+        }
         const lang = await app.prisma.language.findUnique({
           where: { code: req.body.targetLanguageCode },
         })
         if (!lang?.enabled) throw app.httpErrors.badRequest('Language not available')
       }
-      if (req.body.nativeLanguageCode) {
-        const lang = await app.prisma.language.findUnique({
-          where: { code: req.body.nativeLanguageCode },
-        })
-        if (!lang) throw app.httpErrors.badRequest('Language not available')
+      // Checked on the resulting pair, and only when one of them changes, so an account that
+      // already studies its native language can still save its other settings.
+      if (
+        (targetChanged || nativeChanged) &&
+        (req.body.targetLanguageCode ?? prev.targetLanguageCode) ===
+          (req.body.nativeLanguageCode ?? prev.nativeLanguageCode)
+      ) {
+        throw app.httpErrors.badRequest('Target language must differ from native language')
       }
       // Normalize empty strings to null so adapter defaults apply.
       const data = { ...req.body }
