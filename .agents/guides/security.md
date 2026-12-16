@@ -96,3 +96,19 @@
   - 範例值請一律使用 `change-me-*` 占位。
   - `JWT_*_SECRET` 與 `MASTER_KEY` 請以 `openssl` / `crypto.randomBytes(32)` 產生。
 - **前端存儲**：`localStorage` 只寫入主題偏好（key: `theme`）；介面語系固定，不再寫入（舊版留下的 `uiLanguage` 不會被讀取）；任何 token 或 PII 都**不得**寫入。
+
+## 正式 DB 唯讀稽核
+
+AI 協作者連正式 DB 只限於唯讀稽核，並逐次取得使用者同意；同意只涵蓋當次列出的查詢與連線指令，不延用到下一次。
+
+1. **連線方式**：SSH 到主機，再 `docker compose exec` 進 postgres 容器執行 `psql`（正式 DB 沒有對外 port）。**不下載正式 DB 備份**，也不用備份還原到本機代查。
+2. **專用唯讀帳號**：不用具寫入權限的帳號。沒有現成唯讀帳號時，先把建立與刪除的 SQL 提給使用者核准，**核准前不得自行建立帳號或調整正式 DB 權限**。帳號設計：
+   - `LOGIN` 但不給 `SUPERUSER`、`CREATEDB`、`CREATEROLE`，無密碼（只能在容器內經本機 socket 登入），`CONNECTION LIMIT 1`。
+   - `ALTER ROLE ... SET default_transaction_read_only = on`，並設定 `statement_timeout`、`lock_timeout`。
+   - 只授權 `CONNECT`、`USAGE ON SCHEMA public`，以及**欄位層級**的 `SELECT`（只含該次查詢用到的欄位；`email`、`displayName`、API Key、token 等欄位不授權）。
+   - 稽核結束後 `REVOKE CONNECT`、`DROP OWNED BY`、`DROP ROLE` 移除；移除同樣先取得核准。
+3. **查詢**：事先把完整 SQL 與要執行的 SSH 指令列給使用者確認。每個查詢各自在 `BEGIN READ ONLY` 交易內執行，並 `SET LOCAL statement_timeout`、`lock_timeout`，結尾 `ROLLBACK`；單一大交易遇逾時會整批中止，不得合併。SQL 以 stdin 傳入（`ssh ... < file.sql`），不拼在指令列。
+4. **輸出**：只輸出統計數字，不輸出 email、名稱、userId、憑證、API Key 或完整環境變數；人數很少的分組（≤3）回報時視為可指認個人，合併或標示「<4」。
+5. **異常即停**：資料異常、權限不足、查詢逾時或連線錯誤時立即停止並回報，不自行修正、不重試加大權限。
+6. **收尾**：稽核完成後關閉連線；稽核不執行 migration，migration 只由合併 `master` 後的部署流程執行。
+7. **時效**：稽核結果只在當日有效；之後新增的帳號不在結果內，發版前須重跑。
