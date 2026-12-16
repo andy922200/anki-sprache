@@ -78,7 +78,7 @@ describe.skipIf(!ADMIN_URL)('Portuguese card cleanup (live Postgres)', () => {
     )
   const zhRows = (db: PrismaClient) =>
     db.$queryRawUnsafe<{ cardId: string; translation: string }[]>(
-      `SELECT "cardId", translation FROM "CardTranslation" WHERE "nativeLanguageCode" = 'zh' ORDER BY "cardId"`,
+      `SELECT "cardId", translation FROM "CardTranslation" WHERE "nativeLanguageCode" = 'zh-TW' ORDER BY "cardId"`,
     )
 
   it('cleans the Portuguese cards and leaves the rest alone', { timeout: 180000 }, async () => {

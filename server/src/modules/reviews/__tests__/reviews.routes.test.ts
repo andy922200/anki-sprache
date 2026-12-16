@@ -202,3 +202,63 @@ describe('a rating of a card that has been reviewed since the client loaded it',
     expect(tx.reviewLog.create).toHaveBeenCalledTimes(1)
   })
 })
+
+// Characterization: the logbook shows the translation in the user's native language and falls
+// back to an empty string, not an error, when the card has none in that language.
+describe('GET /reviews/logbook translation', () => {
+  async function setupLogbook(translations: { translation: string }[]) {
+    const prisma = {
+      userSettings: { findUniqueOrThrow: vi.fn(async () => ({ nativeLanguageCode: 'zh-TW' })) },
+      reviewLog: {
+        findMany: vi.fn(async () => [
+          {
+            id: 'l1',
+            cardId: 'c1',
+            card: { lemma: 'Haus', translations },
+            rating: 'GOOD',
+            mode: 'FLIP',
+            durationMs: 1000,
+            reviewedAt: new Date('2026-12-16T00:00:00Z'),
+            stateBefore: 'NEW',
+            stateAfter: 'LEARNING',
+          },
+        ]),
+      },
+    }
+    const app = Fastify()
+    app.setValidatorCompiler(validatorCompiler)
+    app.setSerializerCompiler(serializerCompiler)
+    await app.register(sensible)
+    app.decorate('prisma', prisma as never)
+    app.decorate('authenticate', async (req) => {
+      Object.assign(req, { user: { userId: 'u1' } })
+    })
+    await app.register(reviewsRoutes, { prefix: '/reviews' })
+    await app.ready()
+    return { app, prisma }
+  }
+
+  it('asks for the translation in the native language of the user', async () => {
+    const { app, prisma } = await setupLogbook([{ translation: '房子' }])
+
+    const res = await app.inject({ url: '/reviews/logbook' })
+
+    expect(res.json().entries[0]).toMatchObject({ lemma: 'Haus', translation: '房子' })
+    expect(prisma.reviewLog.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        include: {
+          card: { include: { translations: { where: { nativeLanguageCode: 'zh-TW' } } } },
+        },
+      }),
+    )
+  })
+
+  it('lists a card that has no translation in that language with an empty one', async () => {
+    const { app } = await setupLogbook([])
+
+    const res = await app.inject({ url: '/reviews/logbook' })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.json().entries[0]).toMatchObject({ lemma: 'Haus', translation: '' })
+  })
+})

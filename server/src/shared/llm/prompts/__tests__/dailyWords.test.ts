@@ -404,7 +404,7 @@ describe('buildWordResponseSchema', () => {
             sentence('Eu tenho um carro amarelo.', '我有一輛黃色的車。'),
           ]),
         ],
-        'zh',
+        'zh-TW',
       )
       expect(words).toHaveLength(1)
       expect(words[0]!.sentences.map((s) => s.text)).toEqual(['Eu tenho um carro amarelo.'])
@@ -412,10 +412,14 @@ describe('buildWordResponseSchema', () => {
 
     it('drops an entry with no sentence left, or whose own translation is Cantonese', () => {
       expect(
-        parse('pt', [withTranslations('黃色', [sentence('Onde moras?', '你住喺邊度？')])], 'zh'),
+        parse('pt', [withTranslations('黃色', [sentence('Onde moras?', '你住喺邊度？')])], 'zh-TW'),
       ).toEqual([])
       expect(
-        parse('pt', [withTranslations('黃色嘅', [sentence('Onde moras?', '你住在哪裡？')])], 'zh'),
+        parse(
+          'pt',
+          [withTranslations('黃色嘅', [sentence('Onde moras?', '你住在哪裡？')])],
+          'zh-TW',
+        ),
       ).toEqual([])
     })
 
