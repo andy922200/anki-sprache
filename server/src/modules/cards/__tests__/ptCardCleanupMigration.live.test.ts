@@ -82,7 +82,7 @@ describe.skipIf(!ADMIN_URL)('Portuguese card cleanup (live Postgres)', () => {
     )
 
   it('cleans the Portuguese cards and leaves the rest alone', { timeout: 180000 }, async () => {
-    const { db, deployBefore, deployAll } = await sandbox.createDatabase()
+    const { db, deployBefore, deployBefore: deployThroughHistory } = await sandbox.createDatabase()
     deployBefore(TARGET_SUFFIX)
     await seed(db, PT_CARDS)
     // A German card sharing a lemma with a Brazilian one must stay, and so must its examples.
@@ -107,7 +107,7 @@ describe.skipIf(!ADMIN_URL)('Portuguese card cleanup (live Postgres)', () => {
          ('ex-ficar-own', 'ficar', 'A1', 'A casa fica longe.', 'https://a.test/keep.mp3')`,
     )
 
-    deployAll()
+    deployThroughHistory('_region_language_codes')
 
     expect(await cardRows(db)).toEqual([
       { id: 'autocarro', ipa: '/ˌawtɔˈkaʁu/' },
@@ -156,7 +156,7 @@ describe.skipIf(!ADMIN_URL)('Portuguese card cleanup (live Postgres)', () => {
   })
 
   it('keeps a Brazilian card while no European one exists, and skips edited IPA', async () => {
-    const { db, deployBefore, deployAll } = await sandbox.createDatabase()
+    const { db, deployBefore, deployBefore: deployThroughHistory } = await sandbox.createDatabase()
     deployBefore(TARGET_SUFFIX)
     await seed(
       db,
@@ -165,7 +165,7 @@ describe.skipIf(!ADMIN_URL)('Portuguese card cleanup (live Postgres)', () => {
       ),
     )
 
-    deployAll()
+    deployThroughHistory('_region_language_codes')
 
     const ids = (await cardRows(db)).map((r) => r.id)
     expect(ids).toContain('onibus')
@@ -177,10 +177,10 @@ describe.skipIf(!ADMIN_URL)('Portuguese card cleanup (live Postgres)', () => {
   })
 
   it('changes nothing when it runs a second time', { timeout: 180000 }, async () => {
-    const { db, deployBefore, deployAll } = await sandbox.createDatabase()
+    const { db, deployBefore, deployBefore: deployThroughHistory } = await sandbox.createDatabase()
     deployBefore(TARGET_SUFFIX)
     await seed(db, PT_CARDS)
-    deployAll()
+    deployThroughHistory('_region_language_codes')
     const before = { cards: await cardRows(db), zh: await zhRows(db) }
 
     const name = findMigration(TARGET_SUFFIX)

@@ -83,14 +83,14 @@ describe.skipIf(!ADMIN_URL)('Gender enum migration (live Postgres)', () => {
   })
 
   it('converts existing rows and replaces the enum', { timeout: 180000 }, async () => {
-    const { db, deployBefore, deployAll } = await sandbox.createDatabase()
+    const { db, deployBefore, deployBefore: deployThroughHistory } = await sandbox.createDatabase()
 
     deployBefore(TARGET_SUFFIX)
     // 前置條件：套用前真的是舊的混合列舉，否則這個測試證明不了任何事
     expect(await enumLabels(db)).toEqual(['DER', 'DIE', 'DAS', 'MASCULINE', 'FEMININE'])
     await insertFixtures(db)
 
-    deployAll()
+    deployThroughHistory('_region_language_codes')
 
     expect(await enumLabels(db)).toEqual(['MASCULINE', 'FEMININE', 'NEUTER'])
     const rows = await db.$queryRawUnsafe<
@@ -117,9 +117,9 @@ describe.skipIf(!ADMIN_URL)('Gender enum migration (live Postgres)', () => {
   it('leaves a single Gender type and rejects the old German values', {
     timeout: 180000,
   }, async () => {
-    const { db, deployAll } = await sandbox.createDatabase()
+    const { db, deployBefore: deployThroughHistory } = await sandbox.createDatabase()
 
-    deployAll()
+    deployThroughHistory('_region_language_codes')
 
     const types = await db.$queryRawUnsafe<{ typname: string }[]>(
       `SELECT typname FROM pg_type WHERE typname LIKE 'Gender%' ORDER BY typname`,

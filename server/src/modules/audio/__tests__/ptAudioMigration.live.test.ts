@@ -20,7 +20,7 @@ describe.skipIf(!ADMIN_URL)('Portuguese audio reset (live Postgres)', () => {
      VALUES ('${id}', '${cardId}', 'A1', '${id}', 'https://a.test/${id}.mp3')`
 
   it('clears the stored audio of Portuguese only', { timeout: 180000 }, async () => {
-    const { db, deployBefore, deployAll } = await sandbox.createDatabase()
+    const { db, deployBefore, deployBefore: deployThroughHistory } = await sandbox.createDatabase()
     deployBefore(TARGET_SUFFIX)
     for (const sql of [
       `INSERT INTO "Language" (code, name, "nativeName") VALUES
@@ -33,7 +33,7 @@ describe.skipIf(!ADMIN_URL)('Portuguese audio reset (live Postgres)', () => {
     ])
       await db.$executeRawUnsafe(sql)
 
-    deployAll()
+    deployThroughHistory('_region_language_codes')
 
     const audio = (table: string) =>
       db.$queryRawUnsafe(`SELECT id, "audioUrl" FROM "${table}" ORDER BY id`)

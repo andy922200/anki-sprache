@@ -73,11 +73,11 @@ describe.skipIf(!ADMIN_URL)('unique cards without part of speech (live Postgres)
   ]
 
   it('merges existing duplicates without losing study records', { timeout: 180000 }, async () => {
-    const { db, deployBefore, deployAll } = await sandbox.createDatabase()
+    const { db, deployBefore, deployBefore: deployThroughHistory } = await sandbox.createDatabase()
     deployBefore(TARGET_SUFFIX)
     await run(db, seed)
 
-    deployAll()
+    deployThroughHistory('_region_language_codes')
 
     expect(await rows(db, `SELECT id FROM "VocabularyCard" ORDER BY id`)).toEqual([
       { id: 'keep' },
@@ -113,8 +113,8 @@ describe.skipIf(!ADMIN_URL)('unique cards without part of speech (live Postgres)
   it('rejects a second card for the same word without part of speech', {
     timeout: 180000,
   }, async () => {
-    const { db, deployAll } = await sandbox.createDatabase()
-    deployAll()
+    const { db, deployBefore: deployThroughHistory } = await sandbox.createDatabase()
+    deployThroughHistory('_region_language_codes')
     await run(db, [seed[0] ?? '', card('first', 'ach', null, '2026-01-01')])
 
     await expect(
