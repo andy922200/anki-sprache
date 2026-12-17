@@ -11,7 +11,7 @@ import { useCardsStore } from '@/stores/cards.store'
 import { useTimezoneOptions } from '@/composables/useTimezoneOptions'
 import * as usersApi from '@/api/users.api'
 import * as languagesApi from '@/api/languages.api'
-import type { LanguageDto, CEFR, LlmProvider, UiLanguage, UserSettingsDto } from '@/types/domain'
+import type { LanguageDto, CEFR, LlmProvider, UserSettingsDto } from '@/types/domain'
 
 const auth = useAuthStore()
 const settings = useSettingsStore()
@@ -31,10 +31,6 @@ const { options: timezoneOptions } = useTimezoneOptions(() => auth.user?.timezon
 
 const cefrOptions: CEFR[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
 const providerOptions: (LlmProvider | '')[] = ['', 'OPENAI', 'ANTHROPIC', 'GOOGLE']
-const uiLanguageOptions: { value: UiLanguage; label: string }[] = [
-  { value: 'EN', label: 'English' },
-  { value: 'ZH_TW', label: '繁體中文' },
-]
 
 const defaultModelsByProvider: Record<LlmProvider, string> = {
   OPENAI: 'gpt-4o-mini',
@@ -58,22 +54,14 @@ function languageOptionLabel(l: LanguageDto): string {
   return l.enabled ? label : `${label} ${t('settings.languageUnavailable')}`
 }
 
-// Filter target/native against each other so the two can't be set to the same
-// language. Always keep the current selection visible to handle legacy data
-// where they may have collided before this rule existed.
+// The native language is fixed to Traditional Chinese (`zh-TW`), so it can't also be the target.
+// Always keep the current selection visible to handle legacy data where they collided.
 // A language that has been disabled stays listed only while it is still the current choice.
 const targetOptions = computed(() =>
   languages.value.filter(
     (x) =>
       (x.enabled || x.code === draft.value?.targetLanguageCode) &&
-      (x.code !== draft.value?.nativeLanguageCode || x.code === draft.value?.targetLanguageCode),
-  ),
-)
-const nativeOptions = computed(() =>
-  languages.value.filter(
-    (x) =>
-      (x.enabled || x.code === draft.value?.nativeLanguageCode) &&
-      (x.code !== draft.value?.targetLanguageCode || x.code === draft.value?.nativeLanguageCode),
+      (x.code !== 'zh-TW' || x.code === draft.value?.targetLanguageCode),
   ),
 )
 
@@ -102,22 +90,18 @@ async function save() {
     }
     if (draft.value) {
       const prevTarget = settings.settings?.targetLanguageCode
-      const prevNative = settings.settings?.nativeLanguageCode
       const prevCefr = settings.settings?.cefrLevel
       const prevMaxDue = settings.settings?.maxDueCards
       await settings.update({
         targetLanguageCode: draft.value.targetLanguageCode,
-        nativeLanguageCode: draft.value.nativeLanguageCode,
         cefrLevel: draft.value.cefrLevel,
         dailyNewCount: draft.value.dailyNewCount,
         maxDueCards: draft.value.maxDueCards,
         preferredLlmProvider: draft.value.preferredLlmProvider || null,
         preferredLlmModel: draft.value.preferredLlmModel || null,
-        uiLanguage: draft.value.uiLanguage,
       })
       const reviewQueueStale =
         draft.value.targetLanguageCode !== prevTarget ||
-        draft.value.nativeLanguageCode !== prevNative ||
         draft.value.cefrLevel !== prevCefr ||
         draft.value.maxDueCards !== prevMaxDue
       if (reviewQueueStale) cards.reset()
@@ -168,23 +152,6 @@ async function save() {
     </AppCard>
 
     <AppCard v-if="draft" class="mb-6">
-      <h2 class="mb-3 text-lg font-semibold">{{ t('settings.preferences') }}</h2>
-      <div class="grid gap-4 md:grid-cols-2">
-        <label class="text-sm">
-          {{ t('settings.uiLanguage') }}
-          <select
-            v-model="draft.uiLanguage"
-            class="mt-1 w-full rounded-md border border-border bg-surface-muted px-3 py-2 dark:bg-surface-dark-muted dark:border-border-dark"
-          >
-            <option v-for="opt in uiLanguageOptions" :key="opt.value" :value="opt.value">
-              {{ opt.label }}
-            </option>
-          </select>
-        </label>
-      </div>
-    </AppCard>
-
-    <AppCard v-if="draft" class="mb-6">
       <h2 class="mb-3 text-lg font-semibold">{{ t('settings.learning') }}</h2>
       <div class="grid gap-4 md:grid-cols-2">
         <label class="text-sm">
@@ -194,17 +161,6 @@ async function save() {
             class="mt-1 w-full rounded-md border border-border bg-surface-muted px-3 py-2 dark:bg-surface-dark-muted dark:border-border-dark"
           >
             <option v-for="l in targetOptions" :key="l.code" :value="l.code">
-              {{ languageOptionLabel(l) }}
-            </option>
-          </select>
-        </label>
-        <label class="text-sm">
-          {{ t('settings.nativeLanguage') }}
-          <select
-            v-model="draft.nativeLanguageCode"
-            class="mt-1 w-full rounded-md border border-border bg-surface-muted px-3 py-2 dark:bg-surface-dark-muted dark:border-border-dark"
-          >
-            <option v-for="l in nativeOptions" :key="l.code" :value="l.code">
               {{ languageOptionLabel(l) }}
             </option>
           </select>

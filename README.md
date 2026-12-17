@@ -1,6 +1,6 @@
 # Anki-Sprache
 
-一套仿 Anki 風格的多語言學習 Web App。以 **FSRS** 間隔重複排程、**使用者自備 LLM API Key（BYOK）** 自動生成每日單字卡，支援多母語翻譯與 Google 登入。
+一套仿 Anki 風格的多語言學習 Web App。以 **FSRS** 間隔重複排程、**使用者自備 LLM API Key（BYOK）** 自動生成每日單字卡，以繁體中文解釋，並支援 Google 登入。
 
 > 📖 核心工程規範與 AI 協作指引請見 [`AGENTS.md`](./AGENTS.md)，各領域細節（架構、風格、前後端、安全、測試、部署）拆在 [`.agents/guides/`](./.agents/guides/)。
 
@@ -10,11 +10,11 @@
 
 - **FSRS 排程**：以 `ts-fsrs` 實作的現代間隔重複演算法，取代傳統 SM-2。
 - **BYOK LLM 生成**：自行提供 OpenAI / Anthropic Claude / Google Gemini API Key，伺服器以 AES-256-GCM 加密儲存；每日依你的時區於當地 04:00 自動生成新卡，並優先沿用全站已有的單字，不足才呼叫 LLM。
-- **多母語翻譯**：同一張單字卡可同時帶多種母語翻譯，介面會依使用者設定挑選。目前啟用德文、英文、葡萄牙文、繁體中文，其餘語言在種子資料中預設停用。
+- **繁體中文解釋**：翻譯與介面固定為繁體中文，要學的語言目前可選德文、英文、葡萄牙文（歐洲葡語），其餘語言在種子資料中預設停用。資料模型仍保留多母語翻譯，詳見 [`learning.md`](./.agents/guides/learning.md)。
 - **TTS 發音**：單字與例句的音檔以 Google Cloud Text-to-Speech 合成，存放在 Cloudflare R2。
 - **Google 登入**：前端走 Google Identity Services，後端驗 ID Token 後簽發 JWT（access + refresh rotation，refresh token 僅存於 httpOnly cookie）。
 - **FLIP 與選擇題雙模式**：支援傳統翻牌複習與 4 選 1 模式，也有不計入 FSRS 的 Practice 模式。
-- **深色模式 / 繁中 · 英文介面**。
+- **深色模式 / 繁體中文介面**。
 
 技術堆疊、架構圖與目錄結構請見 [`architecture.md`](./.agents/guides/architecture.md)。
 
@@ -228,7 +228,8 @@ ORDER BY c."languageCode", c.lemma, e."orderIndex";
 ## 📚 更多文件
 
 - [`AGENTS.md`](./AGENTS.md) — 核心工程規範、AI 協作守則與 guides 索引
-- [`.agents/guides/`](./.agents/guides/) — 架構、程式碼風格、前後端、每日生成、安全實作、測試、部署細節
+- [`.agents/guides/`](./.agents/guides/) — 架構、程式碼風格、前後端、每日生成、安全實作、測試、部署細節，以及目前的 [學習範圍](./.agents/guides/learning.md)
+- [`docs/design-decisions.md`](./docs/design-decisions.md) — 設計決策紀錄（理由、替代方案、DB 影響）
 
 ---
 

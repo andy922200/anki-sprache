@@ -11,7 +11,7 @@ const VOICE_MAP: Record<string, { languageCode: string; name: string }> = {
   ja: { languageCode: 'ja-JP', name: 'ja-JP-Wavenet-A' },
   // Portugal, as in `shared/languages/varieties.ts`. A changed voice also needs new audio keys.
   pt: { languageCode: 'pt-PT', name: 'pt-PT-Wavenet-E' },
-  zh: { languageCode: 'cmn-TW', name: 'cmn-TW-Wavenet-A' },
+  'zh-TW': { languageCode: 'cmn-TW', name: 'cmn-TW-Wavenet-A' },
   fr: { languageCode: 'fr-FR', name: 'fr-FR-Wavenet-A' },
   es: { languageCode: 'es-ES', name: 'es-ES-Wavenet-B' },
 }

@@ -31,24 +31,24 @@ const user = (timezone: string): AppUser => ({
 
 const settings: UserSettingsDto = {
   targetLanguageCode: 'pt',
-  nativeLanguageCode: 'en',
+  nativeLanguageCode: 'zh-TW',
   cefrLevel: 'A2',
   dailyNewCount: 5,
   maxDueCards: 50,
   preferredLlmProvider: null,
   preferredLlmModel: null,
   theme: 'SYSTEM',
-  uiLanguage: 'EN',
+  uiLanguage: 'ZH_TW',
 }
 
 async function mountPage(opts: {
   timezone: string
-  uiLanguage?: 'EN' | 'ZH_TW'
+  settings?: Partial<UserSettingsDto>
   languages?: LanguageDto[]
 }) {
   const auth = useAuthStore()
   auth.setUser(user(opts.timezone))
-  mocks.getSettings.mockResolvedValue({ ...settings, uiLanguage: opts.uiLanguage ?? 'EN' })
+  mocks.getSettings.mockResolvedValue({ ...settings, ...opts.settings })
   mocks.patchSettings.mockImplementation(async (patch: object) => ({ ...settings, ...patch }))
   mocks.listLanguages.mockResolvedValue(opts.languages ?? [])
   mocks.patchMe.mockImplementation(async (patch: Partial<AppUser>) => ({
@@ -109,8 +109,9 @@ describe('SettingsPage timezone', () => {
     expect((timezoneSelect(wrapper).element as HTMLSelectElement).value).toBe('UTC')
   })
 
-  it('labels follow the UI language from the saved settings', async () => {
-    const { wrapper } = await mountPage({ timezone: 'Asia/Taipei', uiLanguage: 'ZH_TW' })
+  it('labels follow the page language', async () => {
+    i18n.global.locale.value = 'zh-TW'
+    const { wrapper } = await mountPage({ timezone: 'Asia/Taipei' })
 
     const select = timezoneSelect(wrapper, '時區')
     const taipei = select
@@ -196,6 +197,7 @@ describe('SettingsPage language options', () => {
     { code: 'de', name: 'German', nativeName: 'Deutsch', enabled: true },
     { code: 'ja', name: 'Japanese', nativeName: '日本語', enabled: false },
     { code: 'en', name: 'English', nativeName: 'English', enabled: true },
+    { code: 'zh-TW', name: 'Chinese (Traditional)', nativeName: '繁體中文', enabled: true },
   ]
 
   beforeEach(() => {
@@ -231,5 +233,82 @@ describe('SettingsPage language options', () => {
 
     expect(values).toContain('de')
     expect(values).not.toContain('ja')
+  })
+
+  // Only the European variety is taught, and naming it leaves room for a Brazilian one later.
+  it.each([
+    ['en', 'Portuguese (European)'],
+    ['zh-TW', '葡萄牙文（歐葡）'],
+  ] as const)('names the Portuguese option as European in %s', async (locale, name) => {
+    i18n.global.locale.value = locale
+    const { wrapper } = await mountPage({
+      timezone: 'UTC',
+      languages: languages.map((l) => ({ ...l, enabled: true })),
+    })
+
+    const portuguese = wrapper
+      .findAll('option')
+      .find((o) => (o.element as HTMLOptionElement).value === 'pt')
+
+    expect(portuguese?.text().startsWith(name)).toBe(true)
+  })
+
+  it('never offers Chinese, the fixed native language, as a target', async () => {
+    const wrapper = await mountWithLanguages()
+
+    const values = field(wrapper, 'Target language')
+      .findAll('option')
+      .map((o) => (o.element as HTMLOptionElement).value)
+
+    expect(values).toContain('en')
+    expect(values).not.toContain('zh-TW')
+  })
+
+  it('keeps showing Chinese as the target for an account that already studies it', async () => {
+    const { wrapper } = await mountPage({
+      timezone: 'UTC',
+      languages,
+      settings: { targetLanguageCode: 'zh-TW' },
+    })
+
+    const select = field(wrapper, 'Target language').find('select').element as HTMLSelectElement
+
+    expect(select.value).toBe('zh-TW')
+  })
+})
+
+describe('SettingsPage fixed native and UI language', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    i18n.global.locale.value = 'en'
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('has no native language or UI language selector', async () => {
+    const { wrapper } = await mountPage({ timezone: 'UTC' })
+
+    const labels = wrapper.findAll('label').map((l) => l.text())
+
+    expect(labels.some((t) => t.startsWith('Native language'))).toBe(false)
+    expect(labels.some((t) => t.startsWith('Interface language'))).toBe(false)
+  })
+
+  it.each<[string, Partial<UserSettingsDto>]>([
+    ['current', {}],
+    ['legacy', { nativeLanguageCode: 'en', uiLanguage: 'EN' }],
+  ])('does not send the native or UI language when saving a %s account', async (_name, legacy) => {
+    const { wrapper } = await mountPage({ timezone: 'UTC', settings: legacy })
+
+    await save(wrapper)
+
+    expect(mocks.patchSettings).toHaveBeenCalledTimes(1)
+    const sent = mocks.patchSettings.mock.calls[0]?.[0]
+    expect(sent).not.toHaveProperty('nativeLanguageCode')
+    expect(sent).not.toHaveProperty('uiLanguage')
+    expect(sent).toMatchObject({ targetLanguageCode: 'pt', cefrLevel: 'A2' })
   })
 })

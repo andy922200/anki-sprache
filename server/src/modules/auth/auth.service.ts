@@ -68,7 +68,8 @@ export async function upsertUserFromGoogle(
       create: {
         userId: u.id,
         targetLanguageCode: 'de',
-        nativeLanguageCode: 'en',
+        nativeLanguageCode: 'zh-TW',
+        uiLanguage: 'ZH_TW',
         cefrLevel: 'A1',
       },
     })

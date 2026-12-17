@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { isOffNativeWriting } from '../nativeWriting.js'
 
-describe('isOffNativeWriting (zh)', () => {
+describe('isOffNativeWriting (zh-TW)', () => {
   it.each([
     '你住喺邊度？',
     '你幾多歲？',
@@ -10,7 +10,7 @@ describe('isOffNativeWriting (zh)', () => {
     '佢冇食飯',
     '唔該晒',
   ])('finds Cantonese in %s', (text) => {
-    expect(isOffNativeWriting('zh', text)).toBe(true)
+    expect(isOffNativeWriting('zh-TW', text)).toBe(true)
   })
 
   it.each([
@@ -21,7 +21,7 @@ describe('isOffNativeWriting (zh)', () => {
     '她有一架鋼琴。', // "一架" is Mandarin for a piano or a plane
     '他和我同齡。',
   ])('keeps %s', (text) => {
-    expect(isOffNativeWriting('zh', text)).toBe(false)
+    expect(isOffNativeWriting('zh-TW', text)).toBe(false)
   })
 })
 

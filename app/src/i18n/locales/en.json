@@ -190,8 +190,8 @@
     "es": "Spanish",
     "fr": "French",
     "ja": "Japanese",
-    "pt": "Portuguese",
-    "zh": "Traditional Chinese"
+    "pt": "Portuguese (European)",
+    "zh-TW": "Traditional Chinese"
   },
   "theme": {
     "light": "Light",
