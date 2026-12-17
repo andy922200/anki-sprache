@@ -1,11 +1,11 @@
 # 學習規則（目前已實作）
 
-> 用途：了解產品目前服務誰、用什麼語言解釋，以及這些規則在程式的哪裡落實。只寫已實作且能由程式或測試驗證的內容；為什麼這樣決定見 [`docs/design-decisions.md`](../../docs/design-decisions.md)。
+> 用途：了解產品目前服務誰、用什麼語言解釋，以及這些規則在程式的哪裡落實。只寫已實作且能由程式或測試驗證的內容。
 
 ## 產品範圍
 
 - 服務繁體中文學習者：解釋（翻譯）語言固定為繁體中文，介面語系固定為繁體中文。
-- 資料層與 i18n 架構仍保留多語能力：`Language`、`CardTranslation`、`ExampleSentenceTranslation`、vue-i18n 與 `en.json` 都還在，只是產品入口不提供切換（DD-001）。
+- 資料層保留 `Language`、`CardTranslation`、`ExampleSentenceTranslation`，以保留多母語資料模型；產品入口目前不提供母語切換。介面翻譯見 [frontend.md](./frontend.md)。
 
 ## 母語與介面語系
 
@@ -17,7 +17,7 @@
 
 - 舊帳號的兩個欄位可能仍存 `en-US` / `EN`：`GET /me/settings` 照實回傳，前端不再依它切語系，也不再送出這兩欄。
 - 目標語言不可為 `zh-TW`；目標與母語不可相同。規則細節見 [`backend.md`](./backend.md)。
-- 葡萄牙文只教歐洲葡語：語言代碼為 `pt-PT`，介面名稱標示「歐葡」，提示詞、TTS 與 IPA 都依此（變體規則見 [`generation.md`](./generation.md)）。既有語言採帶地區的代碼，見 DD-002；設定 API 接受 `xx` 或 `xx-YY` 格式並檢查語言是否啟用。
+- 葡萄牙文只教歐洲葡語：語言代碼為 `pt-PT`，介面名稱標示「歐葡」，提示詞、TTS 與 IPA 都依此（變體規則見 [`generation.md`](./generation.md)）。既有語言使用帶地區的 BCP 47 代碼，明確區分語言變體；設定 API 接受 `xx` 或 `xx-YY` 格式並檢查語言是否啟用。
 - 翻譯一律依母語欄位挑選，不可假設 `en-US`（規範見 [`AGENTS.md`](../../AGENTS.md)）。
 
 ## 複習

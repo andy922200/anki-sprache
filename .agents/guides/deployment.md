@@ -19,6 +19,14 @@
 - `deploy` job 在 `docker compose pull` 之前必須先跑 `backup.sh`，且備份失敗要擋住佈署（勿加 `continue-on-error`、勿把備份挪到佈署之後）。
 - `compose.yml` 與 `backup.sh` 由 `.github/workflows/deploy.yml` 在每次佈署時覆蓋到 VM（`backup.sh` 先傳成暫存檔再 `mv`，避免 cron 正在執行時被就地改寫）；複製到 VM 的檔案都要列在 `deploy.yml` 的 `paths`（`deployWorkflow.test.ts` 把關），否則只改它不會佈署；`deploy/.env`、`app.env`、`backup.env` 只存在 VM，不進 repo。
 
+## 資料遷移與回退
+
+- 會轉換既有資料的 migration，部署前先依 [security.md](./security.md) 的規範取得逐次授權並做正式環境唯讀稽核；確認備份與還原可行，並用合成資料在拋棄式資料庫驗證資料筆數及外鍵。`server` 啟動時自動執行 migration，不能把正式環境部署當成 dry-run。
+- Compose 會分別重建 `server` 與 `worker`，worker 不會等待 server 的 migration；舊 worker 也可能在 migration 後短暫存活。若新舊版本無法共用資料格式，部署前須評估並排除執行中或即將執行的工作，避開每日生成時段；worker 逾停止期限的工作可能以 stalled 重跑。
+- 回退時先確認舊程式與目前資料及 schema 是否相容；舊映像即使啟動成功，也可能到執行期才因資料格式不相容而失敗。須事先規劃資料回退或備份還原及新資料的處理，不修改歷史 migration，也不要把一次性反向 SQL 放入 `prisma/migrations/` 以免後續部署自動套用。
+- 繁中母語及地區語言代碼遷移的歷史切換條件與回退限制，包含後者的反向 SQL，保存在 [Git 歷史](https://github.com/andy922200/anki-sprache/commit/0be879147fd5af25fff47df8449a449e7f9eba51)。兩次遷移均不能只回退映像；地區代碼的反向對照前須處理新增變體，且不會還原新版期間產生的資料。操作前仍須重新評估適用性並取得授權。
+- 繁中母語遷移的部署後使用者分布複查紀錄尚未找到；發版前稽核見 [PR #26](https://github.com/andy922200/anki-sprache/pull/26)，後續若需確認，依 [正式 DB 唯讀稽核](./security.md#正式-db-唯讀稽核)逐次取得授權並記錄結果。
+
 ## 環境變數
 
 - `server` 與 `worker` 必填（Zod 校驗，缺任一個會啟動失敗）：`DATABASE_URL`、`REDIS_URL`、`JWT_ACCESS_SECRET`、`JWT_REFRESH_SECRET`、`MASTER_KEY`、`GOOGLE_CLIENT_ID`、`R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`、`R2_PUBLIC_URL`、`GOOGLE_TTS_API_KEY`。正式環境另需 `CORS_ORIGIN`、`COOKIE_DOMAIN`、`COOKIE_SECURE=true`。

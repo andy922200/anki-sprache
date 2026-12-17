@@ -229,7 +229,6 @@ ORDER BY c."languageCode", c.lemma, e."orderIndex";
 
 - [`AGENTS.md`](./AGENTS.md) — 核心工程規範、AI 協作守則與 guides 索引
 - [`.agents/guides/`](./.agents/guides/) — 架構、程式碼風格、前後端、每日生成、安全實作、測試、部署細節，以及目前的 [學習範圍](./.agents/guides/learning.md)
-- [`docs/design-decisions.md`](./docs/design-decisions.md) — 設計決策紀錄（理由、替代方案、DB 影響）
 
 ---
 

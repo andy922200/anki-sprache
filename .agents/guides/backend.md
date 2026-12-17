@@ -38,8 +38,8 @@
 - **TTS 音檔**：一律經 `modules/audio/audio.service.ts` 的 `ensureAudio()`，不要直接呼叫 TTS 或 R2。
   - 流程：讀到 `audioUrl` 先以 `objectExists` 驗證 R2 上真的有（被外部刪掉就清掉欄位重做）→ Redis 鎖 `tts:lock:<kind>:<id>`（TTL 30 秒、持續續期，拿不到就輪詢等對手結果，最多 20 秒）→ 以 `buildAudioKey(kind, languageCode, text)` 算 content-addressed key，R2 已有就只回寫 URL，沒有才呼叫 `shared/tts` 合成並 `uploadAudio`。
   - key 為 `audio/<kind>/<語言代碼>/<hash>.mp3`，不含語音版本。音檔快取一年，同一個 key 換了內容瀏覽器仍播舊的，且 `ensureAudio` 見 R2 已有同 key 就只回寫 URL、不會重新合成，所以只改 `google.ts` 的 `VOICE_MAP`（或只清 `audioUrl`）換不掉既有音檔。
-  - 換某語言的語音時，要讓新音檔落在新的 key（目前只有改語言代碼會做到，例如 DD-002 的 `pt` → `pt-PT`），再搭配一個清掉該語言 `audioUrl` 的 migration（前端拿到已存的網址會直接播，不會再問後端）。同一代碼換語音所需的 key 區隔機制尚未實作，遇到時再於 `r2.ts` 設計並更新本條，不要預先加。
-  - 代碼改名後，舊 key（例如 `audio/lemma/pt/pt-PT/`）仍被既有卡片引用，`audit:audio` 與 `prune:audio:lang` 對舊代碼的前綴要先確認沒有卡片引用再清（見 DD-002）。
+  - 換某語言的語音時，要讓新音檔落在新的 key（目前只有改語言代碼會做到，例如 `pt` → `pt-PT`），再搭配一個清掉該語言 `audioUrl` 的 migration（前端拿到已存的網址會直接播，不會再問後端）。同一代碼換語音所需的 key 區隔機制尚未實作，遇到時再於 `r2.ts` 設計並更新本條，不要預先加。
+  - 代碼改名後，舊 key（例如 `audio/lemma/pt/pt-PT/`）仍被既有卡片引用，`audit:audio` 與 `prune:audio:lang` 對舊代碼的前綴要先確認沒有卡片引用再清。
   - 單字音檔唸的是「冠詞 + 單字」（如 `die Stadt`、`a palavra`），冠詞來自 `shared/languages/articles.ts` 的 `genderArticle()`，與卡片 DTO 的 `article` 是同一份。
   - 例句會被 LLM 重新生成，其音檔不會去重；刪音檔或換語言時用 [setup-and-commands.md](./setup-and-commands.md) 的維護腳本清孤兒。
   - 本機 dev 與正式環境用不同 R2 bucket（設在各自的 `.env`），避免 dev 播放產生的例句音檔污染正式桶。
@@ -47,6 +47,7 @@
 
 ## 啟用與新增語言
 
+- `Language.code` 是多張資料表的外鍵；更名時須同時處理未設外鍵的 `DailyGenerationLog.languageCode`，避免每日生成紀錄與實際語言代碼不一致。語言代碼與變體規則見 [learning.md](./learning.md)。
 - **開關在資料庫**：`Language.enabled`。啟用或停用只要改這個欄位（例：`UPDATE "Language" SET enabled = true WHERE code = 'fr';`），不用改程式碼或重新部署。`prisma/seed.ts` 每次啟動只補缺的語言，**不會**覆蓋既有列的 `enabled`。
 - **停用的效果**：目標語言被停用的使用者，每日排程會跳過他們；`POST /generate/today`、`POST /generate/more` 回 400 `TARGET_LANGUAGE_DISABLED`；`GET /generate/status` 的 `targetLanguageEnabled` 為 `false`，Dashboard 據此提示並停用生成按鈕。既有卡片仍可複習。設定頁會保留使用者目前的選項並標示「未開放」；只有「改變」目標語言時才要求該語言已啟用。
 - **`Gender` 是語法性別，不是冠詞**：所有語言共用 `MASCULINE` / `FEMININE` / `NEUTER`（德文 `der` / `die` / `das` 對應這三個值），冠詞由 `shared/languages/articles.ts` 依「語言＋性別」查表。

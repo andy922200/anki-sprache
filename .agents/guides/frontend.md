@@ -25,7 +25,7 @@
 
 - 新增 UI 字串必須同時更新 `app/src/i18n/locales/en.json` 與 `zh-TW.json`，保持鍵結構一致。
 - 元件內以 `const { t } = useI18n()` 後的鍵取值，不硬寫字串（硬性禁令見 [AGENTS.md](../../AGENTS.md)）。
-- 介面語系固定為 `zh-TW`（`i18n/index.ts` 直接設定，不讀 `localStorage` 或瀏覽器語言，也不隨設定 API 切換）。`en.json` 與 `fallbackLocale` 保留但目前不提供選擇，仍須與 `zh-TW.json` 鍵結構一致。
+- 介面語系固定為 `zh-TW`（`i18n/index.ts` 直接設定，不讀 `localStorage` 或瀏覽器語言，也不隨設定 API 切換）。`en.json` 與 `fallbackLocale` 保留，避免未來開放英文介面時重建翻譯，目前不提供選擇。
 
 ## 冠詞
 
