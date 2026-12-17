@@ -30,7 +30,7 @@ const user = (timezone: string): AppUser => ({
 })
 
 const settings: UserSettingsDto = {
-  targetLanguageCode: 'pt',
+  targetLanguageCode: 'pt-PT',
   nativeLanguageCode: 'zh-TW',
   cefrLevel: 'A2',
   dailyNewCount: 5,
@@ -193,10 +193,10 @@ describe('SettingsPage timezone', () => {
 
 describe('SettingsPage language options', () => {
   const languages: LanguageDto[] = [
-    { code: 'pt', name: 'Portuguese', nativeName: 'Português', enabled: false },
-    { code: 'de', name: 'German', nativeName: 'Deutsch', enabled: true },
-    { code: 'ja', name: 'Japanese', nativeName: '日本語', enabled: false },
-    { code: 'en', name: 'English', nativeName: 'English', enabled: true },
+    { code: 'pt-PT', name: 'Portuguese', nativeName: 'Português', enabled: false },
+    { code: 'de-DE', name: 'German', nativeName: 'Deutsch', enabled: true },
+    { code: 'ja-JP', name: 'Japanese', nativeName: '日本語', enabled: false },
+    { code: 'en-US', name: 'English', nativeName: 'English', enabled: true },
     { code: 'zh-TW', name: 'Chinese (Traditional)', nativeName: '繁體中文', enabled: true },
   ]
 
@@ -221,7 +221,7 @@ describe('SettingsPage language options', () => {
     expect(texts.some((t) => t.startsWith('Portuguese') && t.includes('unavailable'))).toBe(true)
     expect(
       (field(wrapper, 'Target language').find('select').element as HTMLSelectElement).value,
-    ).toBe('pt')
+    ).toBe('pt-PT')
   })
 
   it('does not offer other disabled languages', async () => {
@@ -231,8 +231,8 @@ describe('SettingsPage language options', () => {
       .findAll('option')
       .map((o) => (o.element as HTMLOptionElement).value)
 
-    expect(values).toContain('de')
-    expect(values).not.toContain('ja')
+    expect(values).toContain('de-DE')
+    expect(values).not.toContain('ja-JP')
   })
 
   // Only the European variety is taught, and naming it leaves room for a Brazilian one later.
@@ -248,7 +248,7 @@ describe('SettingsPage language options', () => {
 
     const portuguese = wrapper
       .findAll('option')
-      .find((o) => (o.element as HTMLOptionElement).value === 'pt')
+      .find((o) => (o.element as HTMLOptionElement).value === 'pt-PT')
 
     expect(portuguese?.text().startsWith(name)).toBe(true)
   })
@@ -260,7 +260,7 @@ describe('SettingsPage language options', () => {
       .findAll('option')
       .map((o) => (o.element as HTMLOptionElement).value)
 
-    expect(values).toContain('en')
+    expect(values).toContain('en-US')
     expect(values).not.toContain('zh-TW')
   })
 
@@ -309,6 +309,6 @@ describe('SettingsPage fixed native and UI language', () => {
     const sent = mocks.patchSettings.mock.calls[0]?.[0]
     expect(sent).not.toHaveProperty('nativeLanguageCode')
     expect(sent).not.toHaveProperty('uiLanguage')
-    expect(sent).toMatchObject({ targetLanguageCode: 'pt', cefrLevel: 'A2' })
+    expect(sent).toMatchObject({ targetLanguageCode: 'pt-PT', cefrLevel: 'A2' })
   })
 })
