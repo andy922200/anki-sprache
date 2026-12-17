@@ -12,7 +12,8 @@ const hang = (_url: unknown, init?: RequestInit) =>
     init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
   })
 
-const synthesize = () => createGoogleTtsAdapter().synthesize({ text: 'Haus', languageCode: 'de' })
+const synthesize = () =>
+  createGoogleTtsAdapter().synthesize({ text: 'Haus', languageCode: 'de-DE' })
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -44,7 +45,7 @@ describe('Google TTS adapter', () => {
       }),
     )
 
-    await createGoogleTtsAdapter().synthesize({ text: 'o autocarro', languageCode: 'pt' })
+    await createGoogleTtsAdapter().synthesize({ text: 'o autocarro', languageCode: 'pt-PT' })
 
     expect(JSON.parse(String(fetchMock.mock.calls[0]![1]!.body)).voice).toEqual({
       languageCode: 'pt-PT',

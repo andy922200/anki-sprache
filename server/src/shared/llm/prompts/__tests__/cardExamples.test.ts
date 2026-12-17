@@ -21,7 +21,7 @@ const build = (targetLanguageCode: string, targetLanguageName: string) =>
 
 describe('buildCardAdjustmentPrompt', () => {
   it('asks for example sentences in the Portuguese of Portugal', () => {
-    const { system, user } = build('pt', 'Portuguese')
+    const { system, user } = build('pt-PT', 'Portuguese')
 
     expect(system).toContain('Target language: European Portuguese.')
     expect(system).toContain('never "ônibus"')
@@ -29,8 +29,8 @@ describe('buildCardAdjustmentPrompt', () => {
   })
 
   it('names other languages as they are', () => {
-    expect(build('de', 'German').system).toContain('Target language: German.')
-    expect(build('de', 'German').system).not.toContain('ônibus')
+    expect(build('de-DE', 'German').system).toContain('Target language: German.')
+    expect(build('de-DE', 'German').system).not.toContain('ônibus')
   })
 })
 

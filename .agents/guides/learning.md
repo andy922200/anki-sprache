@@ -15,10 +15,10 @@
 | 後端介面語系 `UserSettings.uiLanguage` | `ZH_TW` | 同上，只接受 `ZH_TW`；enum 仍保留 `EN` 值供舊資料使用 |
 | 前端 locale | `zh-TW` | `app/src/i18n/index.ts` 固定；不讀 `localStorage`、不隨設定切換 |
 
-- 舊帳號的兩個欄位可能仍存 `en` / `EN`：`GET /me/settings` 照實回傳，前端不再依它切語系，也不再送出這兩欄。
+- 舊帳號的兩個欄位可能仍存 `en-US` / `EN`：`GET /me/settings` 照實回傳，前端不再依它切語系，也不再送出這兩欄。
 - 目標語言不可為 `zh-TW`；目標與母語不可相同。規則細節見 [`backend.md`](./backend.md)。
-- 葡萄牙文只教歐洲葡語：語言代碼 `pt` 即指歐葡，介面名稱標示「歐葡」，提示詞、TTS（`pt-PT`）與 IPA 都依此（變體規則見 [`generation.md`](./generation.md)）。繁中已是 `zh-TW`；其餘語言代碼改為帶地區的形式（`pt-PT`、`de-DE`、`en-US`…）已排入 v1.5.1，尚未實作，見 DD-002（Proposed）。目標語言代碼格式為 `xx` 或 `xx-YY`。
-- 翻譯一律依母語欄位挑選，不可假設 `en`（規範見 [`AGENTS.md`](../../AGENTS.md)）。
+- 葡萄牙文只教歐洲葡語：語言代碼為 `pt-PT`，介面名稱標示「歐葡」，提示詞、TTS 與 IPA 都依此（變體規則見 [`generation.md`](./generation.md)）。既有語言採帶地區的代碼，見 DD-002；設定 API 接受 `xx` 或 `xx-YY` 格式並檢查語言是否啟用。
+- 翻譯一律依母語欄位挑選，不可假設 `en-US`（規範見 [`AGENTS.md`](../../AGENTS.md)）。
 
 ## 複習
 

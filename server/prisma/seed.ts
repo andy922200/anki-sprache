@@ -5,13 +5,13 @@ const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL! })
 const prisma = new PrismaClient({ adapter })
 
 const LANGUAGES = [
-  { code: 'de', name: 'German', nativeName: 'Deutsch', enabled: true },
-  { code: 'en', name: 'English', nativeName: 'English', enabled: true },
-  { code: 'ja', name: 'Japanese', nativeName: '日本語', enabled: false },
-  { code: 'pt', name: 'Portuguese', nativeName: 'Português', enabled: true },
+  { code: 'de-DE', name: 'German', nativeName: 'Deutsch', enabled: true },
+  { code: 'en-US', name: 'English', nativeName: 'English', enabled: true },
+  { code: 'ja-JP', name: 'Japanese', nativeName: '日本語', enabled: false },
+  { code: 'pt-PT', name: 'Portuguese', nativeName: 'Português', enabled: true },
   { code: 'zh-TW', name: 'Chinese (Traditional)', nativeName: '繁體中文', enabled: true },
-  { code: 'fr', name: 'French', nativeName: 'Français', enabled: false },
-  { code: 'es', name: 'Spanish', nativeName: 'Español', enabled: false },
+  { code: 'fr-FR', name: 'French', nativeName: 'Français', enabled: false },
+  { code: 'es-ES', name: 'Spanish', nativeName: 'Español', enabled: false },
 ]
 
 async function main() {

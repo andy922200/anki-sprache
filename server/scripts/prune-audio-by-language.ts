@@ -4,9 +4,14 @@
 // whether DB rows still reference it.
 //
 // Usage (run from server/):
-//   pnpm prune:audio:lang ja                     # dry-run; prints summary + first 5 keys
-//   pnpm prune:audio:lang ja --verbose           # also lists every key
-//   pnpm prune:audio:lang ja --confirm           # actually deletes
+//   pnpm prune:audio:lang ja-JP                  # dry-run; prints summary + first 5 keys
+//   pnpm prune:audio:lang ja-JP --verbose        # also lists every key
+//   pnpm prune:audio:lang ja-JP --confirm        # actually deletes
+//
+// WARNING (DD-002): after the region-code migration, cards still point at the
+// OLD keys (`audio/*/<old code>/`, e.g. `audio/lemma/pt/pt-PT/`). Pruning an old
+// plain code such as `pt` or `ja` deletes audio those cards still reference and
+// forces paid TTS re-synthesis. Only prune an old code once no card references it.
 //
 // IMPORTANT: this hits whatever R2 bucket the local .env points to. Double-check
 // the printed bucket before passing --confirm.
@@ -22,9 +27,9 @@ const VERBOSE = flags.has('--verbose')
 const CONFIRM = flags.has('--confirm')
 const languageCode = positional[0]
 
-if (!languageCode || !/^[a-z]{2,8}$/.test(languageCode)) {
+if (!languageCode || !/^[a-z]{2}(-[A-Z]{2})?$/.test(languageCode)) {
   console.error('Usage: pnpm prune:audio:lang <code> [--verbose] [--confirm]')
-  console.error('  <code> must match Language.code (lowercase, 2-8 letters), e.g. "ja"')
+  console.error('  <code> must match Language.code (xx or xx-YY), e.g. "ja-JP"')
   process.exit(1)
 }
 

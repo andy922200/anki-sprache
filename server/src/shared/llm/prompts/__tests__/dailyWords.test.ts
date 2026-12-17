@@ -17,7 +17,7 @@ const baseSentences = [{ text: 'Foo bar baz.', translation: 'foo bar baz.' }]
 
 describe('buildWordItemSchema', () => {
   it('strips German noun article and backfills gender from prefix', () => {
-    const out = buildWordItemSchema('de').parse({
+    const out = buildWordItemSchema('de-DE').parse({
       lemma: 'die Stadt',
       pos: 'NOUN',
       translation: 'city',
@@ -34,7 +34,7 @@ describe('buildWordItemSchema', () => {
   ] as const)(
     'strips the German article from %j to %s and maps it to %s',
     (lemma, stripped, gender) => {
-      const out = buildWordItemSchema('de').parse({
+      const out = buildWordItemSchema('de-DE').parse({
         lemma,
         pos: 'NOUN',
         translation: 'x',
@@ -46,7 +46,7 @@ describe('buildWordItemSchema', () => {
   )
 
   it('rejects the old German article values as a gender', () => {
-    const result = buildWordItemSchema('de').safeParse({
+    const result = buildWordItemSchema('de-DE').safeParse({
       lemma: 'Stadt',
       pos: 'NOUN',
       gender: 'DIE',
@@ -57,7 +57,7 @@ describe('buildWordItemSchema', () => {
   })
 
   it('keeps explicit gender when LLM already provided one', () => {
-    const out = buildWordItemSchema('de').parse({
+    const out = buildWordItemSchema('de-DE').parse({
       lemma: 'der Zug',
       pos: 'NOUN',
       gender: 'MASCULINE',
@@ -69,7 +69,7 @@ describe('buildWordItemSchema', () => {
   })
 
   it('strips Portuguese noun article and maps o/a to MASCULINE/FEMININE', () => {
-    const fem = buildWordItemSchema('pt').parse({
+    const fem = buildWordItemSchema('pt-PT').parse({
       lemma: 'a palavra',
       pos: 'NOUN',
       translation: 'word',
@@ -78,7 +78,7 @@ describe('buildWordItemSchema', () => {
     expect(fem.lemma).toBe('palavra')
     expect(fem.gender).toBe('FEMININE')
 
-    const masc = buildWordItemSchema('pt').parse({
+    const masc = buildWordItemSchema('pt-PT').parse({
       lemma: 'o livro',
       pos: 'NOUN',
       translation: 'book',
@@ -89,7 +89,7 @@ describe('buildWordItemSchema', () => {
   })
 
   it('keeps an explicit Portuguese gender when the LLM already provided one', () => {
-    const out = buildWordItemSchema('pt').parse({
+    const out = buildWordItemSchema('pt-PT').parse({
       lemma: 'problema',
       pos: 'NOUN',
       gender: 'MASCULINE',
@@ -101,7 +101,7 @@ describe('buildWordItemSchema', () => {
   })
 
   it('does not touch non-noun lemmas even in German', () => {
-    const out = buildWordItemSchema('de').parse({
+    const out = buildWordItemSchema('de-DE').parse({
       lemma: 'fahren',
       pos: 'VERB',
       translation: 'to drive',
@@ -112,7 +112,7 @@ describe('buildWordItemSchema', () => {
   })
 
   it('leaves lemma untouched for languages without an article convention', () => {
-    const out = buildWordItemSchema('en').parse({
+    const out = buildWordItemSchema('en-US').parse({
       lemma: 'die Stadt',
       pos: 'NOUN',
       translation: 'city',
@@ -122,7 +122,7 @@ describe('buildWordItemSchema', () => {
   })
 
   it('falls back to no-op for languages with no convention', () => {
-    const out = buildWordItemSchema('ja').parse({
+    const out = buildWordItemSchema('ja-JP').parse({
       lemma: 'le chat',
       pos: 'NOUN',
       translation: 'cat',
@@ -132,11 +132,11 @@ describe('buildWordItemSchema', () => {
   })
 
   it.each([
-    ['fr', 'le livre', 'livre', 'MASCULINE'],
-    ['fr', 'la maison', 'maison', 'FEMININE'],
-    ['fr', 'La Maison', 'Maison', 'FEMININE'],
-    ['es', 'el libro', 'libro', 'MASCULINE'],
-    ['es', 'la casa', 'casa', 'FEMININE'],
+    ['fr-FR', 'le livre', 'livre', 'MASCULINE'],
+    ['fr-FR', 'la maison', 'maison', 'FEMININE'],
+    ['fr-FR', 'La Maison', 'Maison', 'FEMININE'],
+    ['es-ES', 'el libro', 'libro', 'MASCULINE'],
+    ['es-ES', 'la casa', 'casa', 'FEMININE'],
   ] as const)(
     'strips the %s article from %j and maps it to a gender',
     (lang, lemma, stripped, gender) => {
@@ -152,7 +152,7 @@ describe('buildWordItemSchema', () => {
   )
 
   it('strips the elided French article but leaves the gender to the LLM', () => {
-    const withGender = buildWordItemSchema('fr').parse({
+    const withGender = buildWordItemSchema('fr-FR').parse({
       lemma: "l'école",
       pos: 'NOUN',
       gender: 'FEMININE',
@@ -162,7 +162,7 @@ describe('buildWordItemSchema', () => {
     expect(withGender.lemma).toBe('école')
     expect(withGender.gender).toBe('FEMININE')
 
-    const without = buildWordItemSchema('fr').parse({
+    const without = buildWordItemSchema('fr-FR').parse({
       lemma: 'l\u2019arbre',
       pos: 'NOUN',
       translation: 'tree',
@@ -173,10 +173,10 @@ describe('buildWordItemSchema', () => {
   })
 
   it.each([
-    ['fr', 'lame'],
-    ['fr', 'lecteur'],
-    ['es', 'ella'],
-    ['es', 'elefante'],
+    ['fr-FR', 'lame'],
+    ['fr-FR', 'lecteur'],
+    ['es-ES', 'ella'],
+    ['es-ES', 'elefante'],
   ])('does not mistake the start of %s %j for an article', (lang, lemma) => {
     const out = buildWordItemSchema(lang).parse({
       lemma,
@@ -188,7 +188,7 @@ describe('buildWordItemSchema', () => {
   })
 
   it('keeps an explicit French gender over the article prefix', () => {
-    const out = buildWordItemSchema('fr').parse({
+    const out = buildWordItemSchema('fr-FR').parse({
       lemma: 'le mer',
       pos: 'NOUN',
       gender: 'FEMININE',
@@ -199,7 +199,7 @@ describe('buildWordItemSchema', () => {
   })
 
   it('normalizes IPA via the schema transform regardless of pos/language', () => {
-    const out = buildWordItemSchema('en').parse({
+    const out = buildWordItemSchema('en-US').parse({
       lemma: 'cat',
       pos: 'NOUN',
       ipa: '[kæt]',
@@ -211,7 +211,7 @@ describe('buildWordItemSchema', () => {
 
   it('writes a Portuguese IPA in the deck notation and drops one that cannot be the word', () => {
     const parse = (lemma: string, ipa: string) =>
-      buildWordItemSchema('pt').parse({
+      buildWordItemSchema('pt-PT').parse({
         lemma,
         pos: 'NOUN',
         ipa,
@@ -252,26 +252,29 @@ describe('buildDailyWordsPrompt', () => {
     }).user
 
   it.each([
-    ['fr', 'French nouns: lemma is ONLY the noun itself'],
-    ['es', 'Spanish nouns: lemma is ONLY the noun itself'],
+    ['fr-FR', 'French nouns: lemma is ONLY the noun itself'],
+    ['es-ES', 'Spanish nouns: lemma is ONLY the noun itself'],
   ])('gives %s its own noun rule', (code, rule) => {
     expect(prompt(code)).toContain(rule)
     expect(prompt(code)).not.toContain('do not prefix with articles or particles')
   })
 
   it('tells the model to use the same gender values for German as for every other language', () => {
-    expect(prompt('de')).toContain('MASCULINE (der), FEMININE (die) or NEUTER (das)')
+    expect(prompt('de-DE')).toContain('MASCULINE (der), FEMININE (die) or NEUTER (das)')
   })
 
-  it.each(['de', 'pt', 'fr', 'es', 'ja'])('no longer offers DER/DIE/DAS as a %s gender', (code) => {
-    expect(prompt(code)).not.toContain('DER')
-    expect(prompt(code)).not.toContain('DIE')
-    expect(prompt(code)).not.toContain('DAS')
-    expect(prompt(code)).toContain('"gender": "MASCULINE|FEMININE|NEUTER|null')
-  })
+  it.each(['de-DE', 'pt-PT', 'fr-FR', 'es-ES', 'ja-JP'])(
+    'no longer offers DER/DIE/DAS as a %s gender',
+    (code) => {
+      expect(prompt(code)).not.toContain('DER')
+      expect(prompt(code)).not.toContain('DIE')
+      expect(prompt(code)).not.toContain('DAS')
+      expect(prompt(code)).toContain('"gender": "MASCULINE|FEMININE|NEUTER|null')
+    },
+  )
 
   it('keeps the generic rule for a language without a convention', () => {
-    expect(prompt('ja')).toContain('do not prefix with articles or particles')
+    expect(prompt('ja-JP')).toContain('do not prefix with articles or particles')
   })
 })
 
@@ -285,7 +288,7 @@ describe('the two requests', () => {
   it('asks for candidates by number, naming what to avoid and no example sentences', () => {
     const { user } = buildCandidateWordsPrompt({
       ...context,
-      targetLanguageCode: 'pt',
+      targetLanguageCode: 'pt-PT',
       count: 30,
       excludeLemmas: ['gato', 'livro'],
     })
@@ -300,14 +303,14 @@ describe('the two requests', () => {
       buildCandidateWordsPrompt({ ...context, targetLanguageCode, count: 30, excludeLemmas: [] })
         .user
 
-    expect(ask('pt')).toContain('- Do not list articles')
-    expect(ask('pt')).toContain('never "obrigada"')
-    expect(ask('de')).toContain('- Do not list articles')
-    expect(ask('de')).not.toContain('obrigada')
+    expect(ask('pt-PT')).toContain('- Do not list articles')
+    expect(ask('pt-PT')).toContain('never "obrigada"')
+    expect(ask('de-DE')).toContain('- Do not list articles')
+    expect(ask('de-DE')).not.toContain('obrigada')
   })
 
   it('asks for the Portuguese of Portugal in both requests', () => {
-    const portuguese = { ...context, targetLanguageCode: 'pt' }
+    const portuguese = { ...context, targetLanguageCode: 'pt-PT' }
     const prompts = [
       buildCandidateWordsPrompt({ ...portuguese, count: 30, excludeLemmas: [] }),
       buildDailyWordsPrompt({ ...portuguese, words: [{ lemma: 'casa', pos: 'NOUN' }] }),
@@ -321,7 +324,7 @@ describe('the two requests', () => {
     const german = buildCandidateWordsPrompt({
       ...context,
       targetLanguageName: 'German',
-      targetLanguageCode: 'de',
+      targetLanguageCode: 'de-DE',
       count: 30,
       excludeLemmas: [],
     })
@@ -332,7 +335,7 @@ describe('the two requests', () => {
   it('names the picked words when asking for their entries', () => {
     const { user } = buildDailyWordsPrompt({
       ...context,
-      targetLanguageCode: 'pt',
+      targetLanguageCode: 'pt-PT',
       words: [{ lemma: 'casa', pos: 'NOUN' }, { lemma: 'oi' }],
     })
 
@@ -345,13 +348,13 @@ describe('buildCandidateResponseSchema', () => {
     buildCandidateResponseSchema(code).parse({ words }).words
 
   it('strips noun articles, so a candidate is compared with the stored lemma', () => {
-    expect(parse('pt', [{ lemma: 'o gato', pos: 'NOUN' }])).toEqual([
+    expect(parse('pt-PT', [{ lemma: 'o gato', pos: 'NOUN' }])).toEqual([
       { lemma: 'gato', pos: 'NOUN' },
     ])
   })
 
   it('drops an unusable entry and keeps the rest', () => {
-    const words = parse('pt', [
+    const words = parse('pt-PT', [
       { lemma: 'este', pos: 'DETERMINER' },
       { lemma: '', pos: 'NOUN' },
       'casa',
@@ -362,7 +365,7 @@ describe('buildCandidateResponseSchema', () => {
   })
 
   it('drops a Brazilian word, since the deck teaches the Portuguese of Portugal', () => {
-    const words = parse('pt', [
+    const words = parse('pt-PT', [
       { lemma: 'ônibus', pos: 'NOUN' },
       { lemma: 'autocarro', pos: 'NOUN' },
       { lemma: 'banheiro', pos: 'NOUN' },
@@ -372,7 +375,7 @@ describe('buildCandidateResponseSchema', () => {
   })
 
   it('does not apply the Portuguese rule to another language', () => {
-    expect(parse('de', [{ lemma: 'ônibus', pos: 'NOUN' }])).toHaveLength(1)
+    expect(parse('de-DE', [{ lemma: 'ônibus', pos: 'NOUN' }])).toHaveLength(1)
   })
 })
 
@@ -383,7 +386,7 @@ describe('buildWordResponseSchema', () => {
     translation,
     sentences: sentences.map((text) => ({ text, translation: 'y' })),
   })
-  const parse = (code: string, words: unknown[], native = 'en') =>
+  const parse = (code: string, words: unknown[], native = 'en-US') =>
     buildWordResponseSchema(code, native).parse({ words }).words
 
   describe('with Chinese translations', () => {
@@ -397,7 +400,7 @@ describe('buildWordResponseSchema', () => {
 
     it('drops a sentence translated into Cantonese and keeps the entry', () => {
       const words = parse(
-        'pt',
+        'pt-PT',
         [
           withTranslations('黃色', [
             sentence('O sol é amarelo.', '太陽係黃色嘅。'),
@@ -412,11 +415,15 @@ describe('buildWordResponseSchema', () => {
 
     it('drops an entry with no sentence left, or whose own translation is Cantonese', () => {
       expect(
-        parse('pt', [withTranslations('黃色', [sentence('Onde moras?', '你住喺邊度？')])], 'zh-TW'),
+        parse(
+          'pt-PT',
+          [withTranslations('黃色', [sentence('Onde moras?', '你住喺邊度？')])],
+          'zh-TW',
+        ),
       ).toEqual([])
       expect(
         parse(
-          'pt',
+          'pt-PT',
           [withTranslations('黃色嘅', [sentence('Onde moras?', '你住在哪裡？')])],
           'zh-TW',
         ),
@@ -425,13 +432,13 @@ describe('buildWordResponseSchema', () => {
 
     it('does not touch the translations of a reader of another language', () => {
       expect(
-        parse('pt', [withTranslations('x', [sentence('Onde moras?', '你住喺邊度？')])], 'en'),
+        parse('pt-PT', [withTranslations('x', [sentence('Onde moras?', '你住喺邊度？')])], 'en-US'),
       ).toHaveLength(1)
     })
   })
 
   it('drops an entry whose word is Brazilian', () => {
-    const words = parse('pt', [
+    const words = parse('pt-PT', [
       entry('ônibus', ['O autocarro chega.']),
       entry('autocarro', ['O autocarro chega.']),
     ])
@@ -440,7 +447,7 @@ describe('buildWordResponseSchema', () => {
   })
 
   it('drops a Brazilian sentence and keeps the entry with the others', () => {
-    const [word] = parse('pt', [
+    const [word] = parse('pt-PT', [
       entry('esperar', ['Eu espero o ônibus aqui.', 'Eu espero o autocarro aqui.']),
     ])
 
@@ -448,7 +455,7 @@ describe('buildWordResponseSchema', () => {
   })
 
   it('drops an entry whose every sentence is Brazilian, so it is never saved with them', () => {
-    const words = parse('pt', [
+    const words = parse('pt-PT', [
       entry('comer', ['Eu estou comendo pão.', 'Ela está comendo agora.']),
       entry('beber', ['Eu bebo água.']),
     ])
@@ -457,7 +464,7 @@ describe('buildWordResponseSchema', () => {
   })
 
   it('does not apply the Portuguese rule to another language', () => {
-    expect(parse('de', [entry('Zug', ['Der Zug ist ein trem.'])])).toHaveLength(1)
+    expect(parse('de-DE', [entry('Zug', ['Der Zug ist ein trem.'])])).toHaveLength(1)
   })
 })
 
@@ -509,14 +516,14 @@ describe('the JSON schemas given to a provider that can enforce one', () => {
         },
       ],
     }
-    expect(buildWordResponseSchema('pt', 'en').parse(reply).words).toHaveLength(1)
+    expect(buildWordResponseSchema('pt-PT', 'en-US').parse(reply).words).toHaveLength(1)
   })
 
   it('requires only a lemma per candidate, and a reply of just that is accepted', () => {
     expect(candidate.required).toEqual(['lemma'])
-    expect(buildCandidateResponseSchema('pt').parse({ words: [{ lemma: 'casa' }] }).words).toEqual([
-      { lemma: 'casa' },
-    ])
+    expect(
+      buildCandidateResponseSchema('pt-PT').parse({ words: [{ lemma: 'casa' }] }).words,
+    ).toEqual([{ lemma: 'casa' }])
   })
 
   it('uses only the keywords Gemini documents for responseJsonSchema', () => {

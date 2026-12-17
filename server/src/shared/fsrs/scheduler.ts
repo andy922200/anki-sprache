@@ -1,40 +1,43 @@
-import {
-  createEmptyCard,
-  FSRS,
-  generatorParameters,
-  Rating,
-  State,
-  type Card as FsrsCardInternal,
-  type Grade,
-} from 'ts-fsrs'
+import { DefaultScheduler, Rating, State } from 'ts-fsrs'
 import type { FsrsRating, FsrsState, UserCardState } from '@/generated/prisma/client.js'
 
-const fsrs = new FSRS(
-  generatorParameters({
-    enable_fuzz: true,
-    maximum_interval: 36500,
-  }),
-)
+// `version` is explicit: the default model is FSRS-7, but stored stability and difficulty
+// come from FSRS-6, so changing the model needs its own migration.
+const scheduler = await DefaultScheduler({
+  version: 'FSRS-6',
+  enableFuzz: true,
+  maximumInterval: 36500,
+})
 
-const RATING_MAP: Record<FsrsRating, Grade> = {
+type FsrsCard = ReturnType<typeof scheduler.newCard>
+type FsrsStateValue = FsrsCard['state']
+
+const RATING_MAP = {
   AGAIN: Rating.Again,
   HARD: Rating.Hard,
   GOOD: Rating.Good,
   EASY: Rating.Easy,
-}
+} as const satisfies Record<FsrsRating, number>
 
-const STATE_TO_PRISMA: Record<State, FsrsState> = {
+const STATE_TO_PRISMA: Record<FsrsStateValue, FsrsState> = {
   [State.New]: 'NEW',
   [State.Learning]: 'LEARNING',
   [State.Review]: 'REVIEW',
   [State.Relearning]: 'RELEARNING',
 }
 
-const PRISMA_TO_STATE: Record<FsrsState, State> = {
+const PRISMA_TO_STATE: Record<FsrsState, FsrsStateValue> = {
   NEW: State.New,
   LEARNING: State.Learning,
   REVIEW: State.Review,
   RELEARNING: State.Relearning,
+}
+
+const SCHEDULE_STATUS: Record<FsrsState, FsrsCard['scheduleStatus']> = {
+  NEW: 'new',
+  LEARNING: 'learning',
+  REVIEW: 'review',
+  RELEARNING: 'learning',
 }
 
 export interface ScheduleResult {
@@ -59,7 +62,12 @@ export interface ScheduleResult {
   }
 }
 
+/**
+ * `cardId` seeds the fuzz together with the review count: one id for every card would give all
+ * cards at the same stage the same interval, so pass the real card id.
+ */
 export function scheduleReview(
+  cardId: string,
   current: Pick<
     UserCardState,
     | 'due'
@@ -75,41 +83,43 @@ export function scheduleReview(
   rating: FsrsRating,
   now: Date = new Date(),
 ): ScheduleResult {
-  const baseCard: FsrsCardInternal = current
+  const baseCard: FsrsCard = current
     ? {
-        due: current.due,
+        cardId,
+        dueAt: current.due,
         stability: current.stability,
         difficulty: current.difficulty,
-        scheduled_days: current.scheduledDays,
-        learning_steps: current.learningSteps,
+        scheduledDays: current.scheduledDays,
+        learningStep: current.learningSteps,
         reps: current.reps,
         lapses: current.lapses,
         state: PRISMA_TO_STATE[current.state],
-        last_review: current.lastReview ?? undefined,
+        scheduleStatus: SCHEDULE_STATUS[current.state],
+        lastReviewAt: current.lastReview,
       }
-    : createEmptyCard(now)
+    : scheduler.newCard({ now, cardId })
 
-  const entry = fsrs.next(baseCard, now, RATING_MAP[rating])
+  const { card } = scheduler.review({ card: baseCard, now, grade: RATING_MAP[rating] })
 
   return {
     nextState: {
-      due: entry.card.due,
-      stability: entry.card.stability,
-      difficulty: entry.card.difficulty,
-      scheduledDays: entry.card.scheduled_days,
-      learningSteps: entry.card.learning_steps,
-      reps: entry.card.reps,
-      lapses: entry.card.lapses,
-      state: STATE_TO_PRISMA[entry.card.state],
-      lastReview: entry.card.last_review ?? now,
+      due: card.dueAt,
+      stability: card.stability,
+      difficulty: card.difficulty,
+      scheduledDays: card.scheduledDays,
+      learningSteps: card.learningStep,
+      reps: card.reps,
+      lapses: card.lapses,
+      state: STATE_TO_PRISMA[card.state],
+      lastReview: card.lastReviewAt ?? now,
     },
     snapshot: {
       stabilityBefore: baseCard.stability,
-      stabilityAfter: entry.card.stability,
+      stabilityAfter: card.stability,
       difficultyBefore: baseCard.difficulty,
-      difficultyAfter: entry.card.difficulty,
+      difficultyAfter: card.difficulty,
       stateBefore: STATE_TO_PRISMA[baseCard.state],
-      stateAfter: STATE_TO_PRISMA[entry.card.state],
+      stateAfter: STATE_TO_PRISMA[card.state],
     },
   }
 }

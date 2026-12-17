@@ -23,7 +23,7 @@ const VARIETIES: Record<
   string,
   { name: string; rule: string; isOffVariety: (text: string) => boolean }
 > = {
-  pt: {
+  'pt-PT': {
     name: 'European Portuguese',
     rule:
       'Use the vocabulary, spelling, grammar and IPA pronunciation of Portugal, not Brazil (e.g. "autocarro", never "ônibus"). ' +

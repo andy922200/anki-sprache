@@ -2,7 +2,7 @@ import type { PartOfSpeech } from '@/generated/prisma/enums.js'
 
 // In these languages an adjective or interjection ending in -o / -a is one word said in two
 // genders ("obrigado" / "obrigada"). Nouns are left out: "porto" and "porta" are different words.
-const LANGUAGES_WITH_O_A_FORMS = new Set(['pt', 'es'])
+const LANGUAGES_WITH_O_A_FORMS = new Set(['pt-PT', 'es-ES'])
 export const PARTS_OF_SPEECH_WITH_GENDER_FORMS: PartOfSpeech[] = ['ADJECTIVE', 'INTERJECTION']
 
 export function hasGenderForms(languageCode: string): boolean {

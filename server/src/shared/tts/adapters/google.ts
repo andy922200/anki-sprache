@@ -6,14 +6,14 @@ import type { TtsAdapter, TtsSynthesizeInput } from '../ttsClient.js'
 // Cloud TTS BCP-47 locale + a default Wavenet voice. Wavenet is the sweet
 // spot between quality and cost ($16/1M chars).
 const VOICE_MAP: Record<string, { languageCode: string; name: string }> = {
-  de: { languageCode: 'de-DE', name: 'de-DE-Wavenet-F' },
-  en: { languageCode: 'en-US', name: 'en-US-Wavenet-F' },
-  ja: { languageCode: 'ja-JP', name: 'ja-JP-Wavenet-A' },
+  'de-DE': { languageCode: 'de-DE', name: 'de-DE-Wavenet-F' },
+  'en-US': { languageCode: 'en-US', name: 'en-US-Wavenet-F' },
+  'ja-JP': { languageCode: 'ja-JP', name: 'ja-JP-Wavenet-A' },
   // Portugal, as in `shared/languages/varieties.ts`. A changed voice also needs new audio keys.
-  pt: { languageCode: 'pt-PT', name: 'pt-PT-Wavenet-E' },
+  'pt-PT': { languageCode: 'pt-PT', name: 'pt-PT-Wavenet-E' },
   'zh-TW': { languageCode: 'cmn-TW', name: 'cmn-TW-Wavenet-A' },
-  fr: { languageCode: 'fr-FR', name: 'fr-FR-Wavenet-A' },
-  es: { languageCode: 'es-ES', name: 'es-ES-Wavenet-B' },
+  'fr-FR': { languageCode: 'fr-FR', name: 'fr-FR-Wavenet-A' },
+  'es-ES': { languageCode: 'es-ES', name: 'es-ES-Wavenet-B' },
 }
 
 // One word or sentence synthesises in about a second; the audio lock is held for 30 s.

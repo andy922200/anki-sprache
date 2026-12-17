@@ -51,7 +51,7 @@ const CONFIRM = flags.has('--confirm')
 const RESYNTH_AUDIO = flags.has('--resynth-audio')
 const LIMIT = opts.has('limit') ? Number.parseInt(opts.get('limit')!, 10) : undefined
 
-const LANGUAGE_CODE = 'pt'
+const LANGUAGE_CODE = 'pt-PT'
 const BATCH_SIZE = 30
 
 const PROVIDER = (opts.get('provider') ?? process.env.BACKFILL_LLM_PROVIDER ?? '').toUpperCase()

@@ -37,3 +37,4 @@ audit-audio-*.json
 prune-audio-*.json
 
 .claude/settings.local.json
+/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_*_HANDOFF.md

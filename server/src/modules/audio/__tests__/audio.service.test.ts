@@ -51,19 +51,21 @@ describe('lemma audio text', () => {
   })
 
   it.each([
-    [{ languageCode: 'de', lemma: 'Zug', gender: 'MASCULINE' }, 'der Zug'],
-    [{ languageCode: 'de', lemma: 'Kind', gender: 'NEUTER' }, 'das Kind'],
-    [{ languageCode: 'pt', lemma: 'livro', gender: 'MASCULINE' }, 'o livro'],
-    [{ languageCode: 'fr', lemma: 'maison', gender: 'FEMININE' }, 'la maison'],
-    [{ languageCode: 'fr', lemma: 'eau', gender: 'FEMININE' }, "l'eau"],
-    [{ languageCode: 'fr', lemma: 'ami', gender: 'MASCULINE' }, "l'ami"],
-    [{ languageCode: 'fr', lemma: 'haricot', gender: 'MASCULINE' }, 'le haricot'],
-    [{ languageCode: 'es', lemma: 'casa', gender: 'FEMININE' }, 'la casa'],
+    [{ languageCode: 'de-DE', lemma: 'Zug', gender: 'MASCULINE' }, 'der Zug'],
+    [{ languageCode: 'de-DE', lemma: 'Kind', gender: 'NEUTER' }, 'das Kind'],
+    [{ languageCode: 'pt-PT', lemma: 'livro', gender: 'MASCULINE' }, 'o livro'],
+    [{ languageCode: 'fr-FR', lemma: 'maison', gender: 'FEMININE' }, 'la maison'],
+    [{ languageCode: 'fr-FR', lemma: 'eau', gender: 'FEMININE' }, "l'eau"],
+    [{ languageCode: 'fr-FR', lemma: 'ami', gender: 'MASCULINE' }, "l'ami"],
+    [{ languageCode: 'fr-FR', lemma: 'haricot', gender: 'MASCULINE' }, 'le haricot'],
+    [{ languageCode: 'es-ES', lemma: 'casa', gender: 'FEMININE' }, 'la casa'],
   ])('speaks the article with the lemma for %j', async (card, expected) => {
     expect(await spokenTextOf(card)).toBe(expected)
   })
 
   it('speaks only the lemma when the card has no gender', async () => {
-    expect(await spokenTextOf({ languageCode: 'fr', lemma: 'manger', gender: null })).toBe('manger')
+    expect(await spokenTextOf({ languageCode: 'fr-FR', lemma: 'manger', gender: null })).toBe(
+      'manger',
+    )
   })
 })

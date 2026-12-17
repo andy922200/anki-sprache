@@ -9,7 +9,7 @@ export interface TtsAdapter {
 
 export interface TtsSynthesizeInput {
   text: string
-  /** Language code as stored on `Language.code` — e.g. 'de', 'en', 'ja', 'zh-TW', 'pt'. */
+  /** Language code as stored on `Language.code` — e.g. 'de-DE', 'en-US', 'ja-JP', 'zh-TW', 'pt-PT'. */
   languageCode: string
 }
 
