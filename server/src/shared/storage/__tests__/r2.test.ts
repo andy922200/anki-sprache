@@ -119,14 +119,14 @@ describe('buildAudioKey', () => {
 
   // Audio is cached for a year, so a new voice must not reuse the keys of the old one.
   it('puts the voice of Portugal in Portuguese keys', () => {
-    expect(buildAudioKey('lemma', 'pt', 'o gato')).toMatch(
-      new RegExp(`^audio/lemma/pt/pt-PT/${hash}\\.mp3$`),
+    expect(buildAudioKey('lemma', 'pt-PT', 'o gato')).toMatch(
+      new RegExp(`^audio/lemma/pt-PT/${hash}\\.mp3$`),
     )
   })
 
-  it('leaves the keys of other languages as they were', () => {
-    expect(buildAudioKey('example', 'de', 'Hallo')).toMatch(
-      new RegExp(`^audio/example/de/${hash}\\.mp3$`),
+  it('uses the region code for other languages', () => {
+    expect(buildAudioKey('example', 'de-DE', 'Hallo')).toMatch(
+      new RegExp(`^audio/example/de-DE/${hash}\\.mp3$`),
     )
   })
 })

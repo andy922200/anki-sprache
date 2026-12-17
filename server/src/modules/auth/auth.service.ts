@@ -67,7 +67,7 @@ export async function upsertUserFromGoogle(
       update: {},
       create: {
         userId: u.id,
-        targetLanguageCode: 'de',
+        targetLanguageCode: 'de-DE',
         nativeLanguageCode: 'zh-TW',
         uiLanguage: 'ZH_TW',
         cefrLevel: 'A1',

@@ -25,7 +25,7 @@ const makeState = (cardId: string, options: CardOptions = {}) => ({
   lapses: 0,
   card: {
     id: cardId,
-    languageCode: options.languageCode ?? 'de',
+    languageCode: options.languageCode ?? 'de-DE',
     lemma: options.lemma ?? `lemma-${cardId}`,
     surfaceForm: null,
     partOfSpeech: 'NOUN',
@@ -49,8 +49,8 @@ async function setup(opts: SetupOpts = {}) {
     userSettings: {
       findUniqueOrThrow: vi.fn(async () => ({
         cefrLevel: 'A1',
-        nativeLanguageCode: 'en',
-        targetLanguageCode: opts.languageCode ?? 'de',
+        nativeLanguageCode: 'en-US',
+        targetLanguageCode: opts.languageCode ?? 'de-DE',
       })),
     },
     user: {
@@ -140,7 +140,7 @@ describe('GET /cards/today', () => {
         userId_generationDate_languageCode: {
           userId: 'u1',
           generationDate: new Date('2026-11-18T00:00:00.000Z'),
-          languageCode: 'de',
+          languageCode: 'de-DE',
         },
       },
     })
@@ -163,7 +163,11 @@ describe('GET /cards/today', () => {
 
     expect(prisma.userCardState.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { userId: 'u1', cardId: { in: ['a', 'b'] }, card: { is: { languageCode: 'de' } } },
+        where: {
+          userId: 'u1',
+          cardId: { in: ['a', 'b'] },
+          card: { is: { languageCode: 'de-DE' } },
+        },
       }),
     )
   })
@@ -171,12 +175,12 @@ describe('GET /cards/today', () => {
 
 describe('card article', () => {
   it.each([
-    ['de', 'MASCULINE', 'der'],
-    ['de', 'FEMININE', 'die'],
-    ['de', 'NEUTER', 'das'],
-    ['pt', 'FEMININE', 'a'],
-    ['fr', 'MASCULINE', 'le'],
-    ['es', 'FEMININE', 'la'],
+    ['de-DE', 'MASCULINE', 'der'],
+    ['de-DE', 'FEMININE', 'die'],
+    ['de-DE', 'NEUTER', 'das'],
+    ['pt-PT', 'FEMININE', 'a'],
+    ['fr-FR', 'MASCULINE', 'le'],
+    ['es-ES', 'FEMININE', 'la'],
   ])('shows the %s article of a %s noun as %j', async (languageCode, gender, article) => {
     const { app } = await setup({ logCardIds: ['a'], languageCode, gender })
 
@@ -191,7 +195,7 @@ describe('card article', () => {
     ['FEMININE', 'maison', 'la'],
     ['MASCULINE', 'haricot', 'le'],
   ])('elides the French article of a %s noun "%s" to %j', async (gender, lemma, article) => {
-    const { app } = await setup({ logCardIds: ['a'], languageCode: 'fr', gender, lemma })
+    const { app } = await setup({ logCardIds: ['a'], languageCode: 'fr-FR', gender, lemma })
 
     const [card] = (await getToday(app)).json()
 
@@ -199,7 +203,7 @@ describe('card article', () => {
   })
 
   it('has no article for a card without a gender', async () => {
-    const { app } = await setup({ logCardIds: ['a'], languageCode: 'fr', gender: null })
+    const { app } = await setup({ logCardIds: ['a'], languageCode: 'fr-FR', gender: null })
 
     const [card] = (await getToday(app)).json()
 

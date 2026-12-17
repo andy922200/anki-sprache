@@ -33,7 +33,7 @@ const NO_CONVENTION: LemmaConvention = {
 }
 
 const LEMMA_CONVENTIONS: Record<string, LemmaConvention> = {
-  de: {
+  'de-DE': {
     articlePattern: /^(der|die|das)\s+(.+)$/i,
     toGender: (a) => {
       const article = a.toLowerCase()
@@ -46,7 +46,7 @@ const LEMMA_CONVENTIONS: Record<string, LemmaConvention> = {
       '  Wrong:   { "lemma": "die Stadt", "pos": "NOUN", "gender": "FEMININE" }\n' +
       '  Wrong:   { "lemma": "Die Stadt", "pos": "NOUN", "gender": null }',
   },
-  pt: {
+  'pt-PT': {
     articlePattern: /^(o|a)\s+(.+)$/i,
     toGender: (a) => (a.toLowerCase() === 'o' ? 'MASCULINE' : 'FEMININE'),
     promptRule:
@@ -55,7 +55,7 @@ const LEMMA_CONVENTIONS: Record<string, LemmaConvention> = {
       '  Correct: { "lemma": "palavra", "pos": "NOUN", "gender": "FEMININE" }\n' +
       '  Wrong:   { "lemma": "a palavra", "pos": "NOUN", "gender": "FEMININE" }',
   },
-  fr: {
+  'fr-FR': {
     // "l'" has no gender of its own, so the LLM's `gender` field is all we have for it.
     articlePattern: /^(le|la|l['’])(?:\s+|(?<=['’]))(.+)$/i,
     toGender: (a) => {
@@ -69,7 +69,7 @@ const LEMMA_CONVENTIONS: Record<string, LemmaConvention> = {
       '  Wrong:   { "lemma": "la maison", "pos": "NOUN", "gender": "FEMININE" }\n' +
       '  Wrong:   { "lemma": "l\'école", "pos": "NOUN", "gender": "FEMININE" }',
   },
-  es: {
+  'es-ES': {
     articlePattern: /^(el|la)\s+(.+)$/i,
     toGender: (a) => (a.toLowerCase() === 'el' ? 'MASCULINE' : 'FEMININE'),
     promptRule:

@@ -44,7 +44,7 @@ function setup(opts: {
   const card = {
     lemma: 'Haus',
     partOfSpeech: 'NOUN',
-    translations: (opts.translations ?? ['en']).map((nativeLanguageCode) => ({
+    translations: (opts.translations ?? ['en-US']).map((nativeLanguageCode) => ({
       translation: 'house',
       nativeLanguageCode,
     })),
@@ -61,10 +61,10 @@ function setup(opts: {
     userSettings: {
       findUniqueOrThrow: vi.fn(async () => ({
         cefrLevel: 'B1',
-        nativeLanguageCode: opts.native?.code ?? 'en',
+        nativeLanguageCode: opts.native?.code ?? 'en-US',
         preferredLlmProvider: 'OPENAI',
         preferredLlmModel: null,
-        targetLanguageCode: opts.target?.code ?? 'de',
+        targetLanguageCode: opts.target?.code ?? 'de-DE',
         targetLanguage: { name: opts.target?.name ?? 'German' },
         nativeLanguage: { name: opts.native?.name ?? 'English' },
       })),
@@ -129,7 +129,7 @@ describe('ensureCardExamples', () => {
     expect(created[0]).toMatchObject({ data: { cefrLevel: 'B1', orderIndex: 0 } })
     expect(usage).toEqual([expect.objectContaining({ success: true })])
     expect(redis.incr).toHaveBeenCalledWith('cards:due-version:u1')
-    expectLockReleased(redis, 'lock:ensure-examples:c1:B1:en')
+    expectLockReleased(redis, 'lock:ensure-examples:c1:B1:en-US')
   })
 
   it('only translates existing same-level examples that lack a native translation', async () => {
@@ -160,7 +160,7 @@ describe('ensureCardExamples', () => {
     expect(usage).toEqual([
       expect.objectContaining({ success: false, errorCode: 'LLM_RATE_LIMITED' }),
     ])
-    expectLockReleased(redis, 'lock:ensure-examples:c1:B1:en')
+    expectLockReleased(redis, 'lock:ensure-examples:c1:B1:en-US')
   })
 
   it('saves only the European examples when the LLM slips in a Brazilian one', async () => {
@@ -174,7 +174,7 @@ describe('ensureCardExamples', () => {
       promptTokens: 1,
       completionTokens: 1,
     })
-    const { run, created } = setup({ examples: [], target: { code: 'pt', name: 'Portuguese' } })
+    const { run, created } = setup({ examples: [], target: { code: 'pt-PT', name: 'Portuguese' } })
 
     await run()
 
@@ -190,7 +190,7 @@ describe('ensureCardExamples', () => {
       promptTokens: 1,
       completionTokens: 1,
     })
-    const { run, prisma } = setup({ examples: [], target: { code: 'pt', name: 'Portuguese' } })
+    const { run, prisma } = setup({ examples: [], target: { code: 'pt-PT', name: 'Portuguese' } })
 
     const err = await run().catch((e: unknown) => e)
 
