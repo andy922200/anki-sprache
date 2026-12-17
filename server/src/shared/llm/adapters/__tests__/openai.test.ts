@@ -109,4 +109,66 @@ describe('OpenAI adapter', () => {
 
     expect(failed).toBe(true)
   })
+
+  it('isolates prompts, timeouts and retries across concurrent calls', async () => {
+    let longRequests = 0
+    fetchMock.mockImplementation(async (url, init) => {
+      if (String(init?.body).includes('short prompt')) return hang(url, init)
+      if (++longRequests === 1) return unavailable()
+      const reply = respond(200, { choices: [{ message: { content: '{"call":"long"}' } }] })
+      return Promise.race([
+        hang(url, init),
+        new Promise<Response>((resolve) => setTimeout(resolve, 7_000, reply)),
+      ])
+    })
+    const shared = adapter()
+    const long = shared.complete({
+      system: 'long system',
+      user: 'long prompt',
+      timeoutMs: 20_000,
+      attempts: 2,
+    })
+    const short = shared.complete({
+      system: 'short system',
+      user: 'short prompt',
+      timeoutMs: 5_000,
+      attempts: 1,
+    })
+    const results = Promise.allSettled([short, long])
+    let timedOut = false
+    void short.catch(() => {
+      timedOut = true
+    })
+
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(timedOut).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(timedOut).toBe(true)
+    await vi.advanceTimersByTimeAsync(6_000)
+
+    await expect(results).resolves.toEqual([
+      expect.objectContaining({ status: 'rejected', reason: expect.any(Error) }),
+      expect.objectContaining({
+        status: 'fulfilled',
+        value: expect.objectContaining({ content: '{"call":"long"}' }),
+      }),
+    ])
+    const calls = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).messages)
+    const shortMessages = [
+      { role: 'system', content: 'short system' },
+      { role: 'user', content: 'short prompt' },
+    ]
+    const longMessages = [
+      { role: 'system', content: 'long system' },
+      { role: 'user', content: 'long prompt' },
+    ]
+    expect(calls.filter((messages) => messages[1]?.content === 'short prompt')).toEqual([
+      shortMessages,
+    ])
+    expect(calls.filter((messages) => messages[1]?.content === 'long prompt')).toEqual([
+      longMessages,
+      longMessages,
+    ])
+    expect(calls).toHaveLength(3)
+  })
 })

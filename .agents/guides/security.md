@@ -33,6 +33,7 @@
 - 指紋：SHA-256 前 12 字元，供 UI 顯示以便辨識，**不**外洩原始金鑰。
 - 原始金鑰僅在 `generation.service.ts` 呼叫 LLM 當下解密於記憶體，**永不寫入 log、永不回傳前端**。
 - 一旦 `MASTER_KEY` 外洩，需要重新加密所有 `LlmApiKey` 或要求使用者重新輸入。
+- Managed LLM 金鑰（`LLM_API_KEY`）不經資料庫與 `MASTER_KEY`，只由執行期環境變數注入，僅 `shared/llm/managed-llm.ts` 讀取；設定錯誤與初始化失敗的訊息不含金鑰內容，一樣不得寫入 log 或回傳前端。
 
 ## Cookie 策略
 

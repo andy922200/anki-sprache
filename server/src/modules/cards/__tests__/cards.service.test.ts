@@ -1,7 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Env } from '@/config/env.config.js'
 import type { PrismaClient } from '@/generated/prisma/client.js'
 import type { Redis } from 'ioredis'
 import { RELEASE_SCRIPT } from '@/shared/lock/redisLock.js'
+
+const { env, getManagedLlmAdapter } = vi.hoisted(() => ({
+  env: { managedLlm: undefined } as Pick<Env, 'managedLlm'>,
+  getManagedLlmAdapter: vi.fn(() => {
+    throw new Error('unexpected Managed LLM call')
+  }),
+}))
+vi.mock('@/config/env.config.js', () => ({ env }))
+vi.mock('@/shared/llm/managed-llm.js', () => ({ getManagedLlmAdapter }))
 
 // Plain function (not vi.fn): vitest's settled-result tracking leaves rejected mock promises unhandled.
 const calls: unknown[] = []
@@ -16,6 +26,7 @@ vi.mock('@/shared/llm/llmClient.js', () => ({
 vi.mock('@/shared/audio/pruneExamples.js', () => ({ pruneExamples: vi.fn() }))
 
 const { ensureCardExamples } = await import('../cards.service.js')
+const { getAdapterForUser } = await import('@/shared/llm/llmClient.js')
 const { toLlmRequestError, LlmRequestError } = await import('@/shared/llm/errors.js')
 
 interface FakeExample {
@@ -103,6 +114,42 @@ describe('ensureCardExamples', () => {
     calls.length = 0
     impl = async () => ({})
   })
+
+  afterEach(() => {
+    env.managedLlm = undefined
+    vi.mocked(getAdapterForUser).mockClear()
+    getManagedLlmAdapter.mockClear()
+  })
+
+  it.each([false, true])(
+    'uses BYOK for missing examples (Managed configured: %s)',
+    async (configured) => {
+      if (configured)
+        env.managedLlm = {
+          provider: 'GOOGLE',
+          model: 'change-me-managed-model',
+          apiKey: 'change-me-managed-key',
+        }
+      impl = async () => generated
+      const { run, prisma, usage } = setup({ examples: [] })
+
+      await run()
+
+      expect(prisma.llmApiKey.findUnique).toHaveBeenCalledWith({
+        where: { userId_provider: { userId: 'u1', provider: 'OPENAI' } },
+        select: { id: true },
+      })
+      expect(getAdapterForUser).toHaveBeenCalledWith(prisma, 'u1', 'OPENAI', null)
+      expect(usage).toEqual([
+        expect.objectContaining({
+          provider: 'OPENAI',
+          model: 'test-model',
+          purpose: 'EXAMPLE_REGEN',
+        }),
+      ])
+      expect(getManagedLlmAdapter).not.toHaveBeenCalled()
+    },
+  )
 
   it('skips the LLM when the card is complete for the requester', async () => {
     const { run, redis } = setup({

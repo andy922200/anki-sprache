@@ -1,6 +1,16 @@
 import type { Redis } from 'ioredis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Env } from '@/config/env.config.js'
 import type { PrismaClient } from '@/generated/prisma/client.js'
+
+const { env, getManagedLlmAdapter } = vi.hoisted(() => ({
+  env: { managedLlm: undefined } as Pick<Env, 'managedLlm'>,
+  getManagedLlmAdapter: vi.fn(() => {
+    throw new Error('unexpected Managed LLM call')
+  }),
+}))
+vi.mock('@/config/env.config.js', () => ({ env }))
+vi.mock('@/shared/llm/managed-llm.js', () => ({ getManagedLlmAdapter }))
 
 // What the LLM replies with: lemmas, text sent back as is, or an Error to throw.
 type Reply = string[] | { raw: string } | Error
@@ -54,6 +64,7 @@ const {
   isAutomaticRetryPending,
   NoNewWordsError,
 } = await import('../generation.service.js')
+const { getAdapterForUser } = await import('@/shared/llm/llmClient.js')
 const { MAX_LEARNED_WORDS_TO_AVOID, MAX_LEARNED_WORDS_SHOWN, MAX_REJECTED_WORDS_TO_AVOID } =
   await import('@/config/limits.config.js')
 
@@ -180,6 +191,46 @@ function setup(
       generateAdditionalForUser(db, cache, { userId: 'u1', generationDate, count }),
   }
 }
+
+describe('generation uses the learner’s Adapter', () => {
+  afterEach(() => {
+    env.managedLlm = undefined
+    vi.mocked(getAdapterForUser).mockClear()
+    getManagedLlmAdapter.mockClear()
+  })
+
+  it.each([false, true])(
+    'uses BYOK for daily and additional words (Managed configured: %s)',
+    async (configured) => {
+      if (configured)
+        env.managedLlm = {
+          provider: 'OPENAI',
+          model: 'change-me-managed-model',
+          apiKey: 'change-me-managed-key',
+        }
+      vi.mocked(getAdapterForUser).mockClear()
+      const { daily, additional, prisma, usage } = setup()
+      script = [['casa', 'sol'], ['mar']]
+
+      await expect(daily()).resolves.toMatchObject({ cardIds: ['new-casa', 'new-sol'] })
+      prisma.dailyGenerationLog.findUnique.mockResolvedValue(OLD_LOG)
+      await expect(additional(1)).resolves.toMatchObject({ cardIds: ['new-mar'] })
+
+      expect(getAdapterForUser).toHaveBeenCalledTimes(2)
+      expect(getAdapterForUser).toHaveBeenNthCalledWith(1, prisma, 'u1', 'GOOGLE', null)
+      expect(getAdapterForUser).toHaveBeenNthCalledWith(2, prisma, 'u1', 'GOOGLE', null)
+      expect(usage).toHaveLength(4)
+      for (const entry of usage) {
+        expect(entry).toMatchObject({
+          provider: 'GOOGLE',
+          model: 'test-model',
+          purpose: 'DAILY_GEN',
+        })
+      }
+      expect(getManagedLlmAdapter).not.toHaveBeenCalled()
+    },
+  )
+})
 
 describe('generateForUser', () => {
   beforeEach(() => {

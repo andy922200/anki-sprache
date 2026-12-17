@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import { llmProviderSchema } from '@/shared/schemas/enums.js'
 
-const envSchema = z.object({
+const baseEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   HOST: z.string().default('0.0.0.0'),
@@ -40,6 +41,38 @@ const envSchema = z.object({
   // Google Cloud Text-to-Speech REST API key (restricted to TTS)
   GOOGLE_TTS_API_KEY: z.string().min(1),
 })
+
+const managedLlmEnvSchema = z
+  .object({
+    LLM_PROVIDER: z.string().trim().optional(),
+    LLM_MODEL: z.string().trim().optional(),
+    LLM_API_KEY: z.string().trim().optional(),
+  })
+  .transform(({ LLM_PROVIDER, LLM_MODEL, LLM_API_KEY }, ctx) => {
+    if (!LLM_PROVIDER && !LLM_MODEL && !LLM_API_KEY) return { managedLlm: undefined }
+
+    if (!LLM_PROVIDER || !LLM_MODEL || !LLM_API_KEY) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'LLM_PROVIDER, LLM_MODEL and LLM_API_KEY must be set together',
+      })
+      return z.NEVER
+    }
+
+    const provider = llmProviderSchema.safeParse(LLM_PROVIDER)
+    if (!provider.success) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['LLM_PROVIDER'],
+        message: `LLM_PROVIDER must be one of ${llmProviderSchema.options.join(', ')}`,
+      })
+      return z.NEVER
+    }
+
+    return { managedLlm: { provider: provider.data, model: LLM_MODEL, apiKey: LLM_API_KEY } }
+  })
+
+const envSchema = z.intersection(baseEnvSchema, managedLlmEnvSchema)
 
 export type Env = z.infer<typeof envSchema>
 

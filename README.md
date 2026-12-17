@@ -50,6 +50,8 @@ cp app/.env.example app/.env
 - `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`、`R2_PUBLIC_URL`（Cloudflare R2，存放 TTS 音檔；本機建議用獨立的 dev bucket，避免污染正式環境）
 - `GOOGLE_TTS_API_KEY`（Google Cloud Text-to-Speech，限制為該 API）
 
+Managed LLM 為選填設定。本機填在 `server/.env`，正式環境填在 VM 的 `deploy/app.env`。`LLM_PROVIDER`（`OPENAI`、`ANTHROPIC` 或 `GOOGLE`）、`LLM_MODEL`（明確的模型 ID）、`LLM_API_KEY`（後端金鑰）須一起填妥或全部留白，設定不完整會拒絕啟動。目前生成及補例句繼續使用使用者自備金鑰（BYOK）。請勿將真實金鑰寫入 Git。
+
 > ⚠️ Google OAuth 本機測試需先把 `http://localhost:5173` 加入 Google Cloud Console 的 **Authorized JavaScript Origins**。
 
 ### 初始化資料庫

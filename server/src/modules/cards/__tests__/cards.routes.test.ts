@@ -2,11 +2,20 @@ import sensible from '@fastify/sensible'
 import Fastify from 'fastify'
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Env } from '@/config/env.config.js'
 
-vi.mock('@/config/env.config.js', () => ({ isDev: true, env: {} }))
+const { env, getManagedLlmAdapter } = vi.hoisted(() => ({
+  env: { managedLlm: undefined } as Pick<Env, 'managedLlm'>,
+  getManagedLlmAdapter: vi.fn(() => {
+    throw new Error('unexpected Managed LLM call')
+  }),
+}))
+vi.mock('@/config/env.config.js', () => ({ isDev: true, env }))
+vi.mock('@/shared/llm/managed-llm.js', () => ({ getManagedLlmAdapter }))
 vi.mock('../cards.service.js', () => ({ ensureCardExamples: vi.fn() }))
 
 const { cardsRoutes } = await import('../cards.routes.js')
+const { ensureCardExamples } = await import('../cards.service.js')
 
 // 2026-11-18 04:00 in Taipei (+8), but still 2026-11-17 in UTC.
 const NOW = new Date('2026-11-17T20:00:00Z')
@@ -90,6 +99,42 @@ async function setup(opts: SetupOpts = {}) {
 
 const getToday = (app: Awaited<ReturnType<typeof setup>>['app']) =>
   app.inject({ method: 'GET', url: '/cards/today' })
+
+describe('POST /cards/:id/examples/ensure', () => {
+  afterEach(() => {
+    env.managedLlm = undefined
+    vi.clearAllMocks()
+  })
+
+  it.each([false, true])(
+    'delegates to the card service (Managed configured: %s)',
+    async (configured) => {
+      if (configured)
+        env.managedLlm = {
+          provider: 'GOOGLE',
+          model: 'change-me-managed-model',
+          apiKey: 'change-me-managed-key',
+        }
+      const { app, prisma } = await setup()
+      const card = makeState('a').card
+      Object.assign(prisma, {
+        vocabularyCard: {
+          findUnique: vi.fn(async () => ({ languageCode: card.languageCode })),
+          findUniqueOrThrow: vi.fn(async () => card),
+        },
+      })
+      Object.assign(prisma.userCardState, { findUnique: vi.fn(async () => null) })
+
+      const res = await app.inject({ method: 'POST', url: '/cards/a/examples/ensure' })
+
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toMatchObject({ id: 'a' })
+      expect(ensureCardExamples).toHaveBeenCalledWith(prisma, app.redis, 'u1', 'a')
+      expect(getManagedLlmAdapter).not.toHaveBeenCalled()
+      await app.close()
+    },
+  )
+})
 
 describe('GET /cards/today', () => {
   beforeEach(() => {

@@ -2,8 +2,16 @@ import sensible from '@fastify/sensible'
 import Fastify from 'fastify'
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Env } from '@/config/env.config.js'
 
-vi.mock('@/config/env.config.js', () => ({ isDev: true, env: {} }))
+const { env, getManagedLlmAdapter } = vi.hoisted(() => ({
+  env: { managedLlm: undefined } as Pick<Env, 'managedLlm'>,
+  getManagedLlmAdapter: vi.fn(() => {
+    throw new Error('unexpected Managed LLM call')
+  }),
+}))
+vi.mock('@/config/env.config.js', () => ({ isDev: true, env }))
+vi.mock('@/shared/llm/managed-llm.js', () => ({ getManagedLlmAdapter }))
 vi.mock('@/shared/plugins/bullmq.plugin.js', () => ({ QUEUE_NAMES: {} }))
 
 const { generationRoutes } = await import('../generation.routes.js')
@@ -85,6 +93,57 @@ async function setup(opts: {
   await app.ready()
   return { app, prisma, redis, queues, topUps }
 }
+
+describe('generation routes with or without a Managed LLM configuration', () => {
+  afterEach(() => {
+    env.managedLlm = undefined
+    getManagedLlmAdapter.mockClear()
+  })
+
+  it.each([false, true])(
+    'requires BYOK for generation (Managed configured: %s)',
+    async (configured) => {
+      if (configured)
+        env.managedLlm = {
+          provider: 'OPENAI',
+          model: 'change-me-managed-model',
+          apiKey: 'change-me-managed-key',
+        }
+      const { app, prisma, queues } = await setup({ provider: 'GOOGLE', hasKey: false })
+      const requests = [
+        { url: '/generate/today?force=true', job: 'generateForUser' },
+        { url: '/generate/more', payload: { count: 2 }, job: 'generateMoreForUser' },
+        {
+          url: '/generate/more',
+          payload: { count: 2, fillShortfall: true },
+          job: 'generateMoreForUser',
+        },
+      ]
+
+      for (const { url, payload } of requests) {
+        const res = await app.inject({ method: 'POST', url, payload })
+        expect(res.statusCode).toBe(400)
+        expect(res.json().message).toBe('LLM_API_KEY_MISSING:GOOGLE')
+      }
+      expect(queues.userGeneration.add).not.toHaveBeenCalled()
+
+      prisma.llmApiKey.findUnique.mockResolvedValue({ id: 'byok-key-id' })
+      for (const { url, payload, job } of requests) {
+        const res = await app.inject({ method: 'POST', url, payload })
+        expect(res.statusCode).toBe(202)
+        expect(queues.userGeneration.add).toHaveBeenLastCalledWith(
+          job,
+          expect.objectContaining({ userId: 'u1' }),
+        )
+      }
+      expect(prisma.llmApiKey.findUnique).toHaveBeenLastCalledWith({
+        where: { userId_provider: { userId: 'u1', provider: 'GOOGLE' } },
+      })
+      expect(getManagedLlmAdapter).not.toHaveBeenCalled()
+      await app.close()
+    },
+  )
+})
 
 describe('POST /generate/today?force=true', () => {
   beforeEach(() => vi.clearAllMocks())

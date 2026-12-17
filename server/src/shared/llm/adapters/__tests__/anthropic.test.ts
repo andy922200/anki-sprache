@@ -171,5 +171,67 @@ describe('Anthropic adapter', () => {
 
       expect(failed).toBe(true)
     })
+
+    it('isolates prompts, timeouts and retries across concurrent calls', async () => {
+      let longRequests = 0
+      fetchMock.mockImplementation(async (url, init) => {
+        if (String(init?.body).includes('short prompt')) return hang(url, init)
+        if (++longRequests === 1) return unavailable()
+        const reply = respond(200, {
+          content: [{ type: 'text', text: '{"call":"long"}' }],
+          usage: { input_tokens: 3, output_tokens: 4 },
+        })
+        return Promise.race([
+          hang(url, init),
+          new Promise<Response>((resolve) => setTimeout(resolve, 7_000, reply)),
+        ])
+      })
+      const shared = adapter()
+      const long = shared.complete({
+        system: 'long system',
+        user: 'long prompt',
+        timeoutMs: 20_000,
+        attempts: 2,
+        maxTokens: 200,
+      })
+      const short = shared.complete({
+        system: 'short system',
+        user: 'short prompt',
+        timeoutMs: 5_000,
+        attempts: 1,
+        maxTokens: 100,
+      })
+      const results = Promise.allSettled([short, long])
+      let timedOut = false
+      void short.catch(() => {
+        timedOut = true
+      })
+
+      await vi.advanceTimersByTimeAsync(4_000)
+      expect(timedOut).toBe(false)
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(timedOut).toBe(true)
+      await vi.advanceTimersByTimeAsync(6_000)
+
+      await expect(results).resolves.toEqual([
+        expect.objectContaining({ status: 'rejected', reason: expect.any(Error) }),
+        {
+          status: 'fulfilled',
+          value: { content: '{"call":"long"}', promptTokens: 3, completionTokens: 4 },
+        },
+      ])
+      const calls = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+      expect(calls.filter((body) => body.messages[0]?.content === 'short prompt')).toEqual([
+        expect.objectContaining({
+          system: expect.stringMatching(/^short system/),
+          max_tokens: 100,
+        }),
+      ])
+      expect(calls.filter((body) => body.messages[0]?.content === 'long prompt')).toEqual([
+        expect.objectContaining({ system: expect.stringMatching(/^long system/), max_tokens: 200 }),
+        expect.objectContaining({ system: expect.stringMatching(/^long system/), max_tokens: 200 }),
+      ])
+      expect(calls).toHaveLength(3)
+    })
   })
 })
