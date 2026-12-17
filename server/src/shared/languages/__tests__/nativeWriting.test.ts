@@ -27,7 +27,7 @@ describe('isOffNativeWriting (zh-TW)', () => {
 
 describe('isOffNativeWriting (other languages)', () => {
   it('has no rules for them', () => {
-    expect(isOffNativeWriting('en', 'She lives where?')).toBe(false)
-    expect(isOffNativeWriting('en', '你住喺邊度？')).toBe(false)
+    expect(isOffNativeWriting('en-US', 'She lives where?')).toBe(false)
+    expect(isOffNativeWriting('en-US', '你住喺邊度？')).toBe(false)
   })
 })

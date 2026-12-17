@@ -76,7 +76,7 @@ export const reviewsRoutes: FastifyPluginAsyncZod = async (app) => {
         where: { userId_cardId: { userId, cardId } },
       })
 
-      const { nextState, snapshot } = scheduleReview(current, rating)
+      const { nextState, snapshot } = scheduleReview(cardId, current, rating)
 
       const saved = await app.prisma.$transaction(async (tx) => {
         // A repeat writes nothing and is answered like the review that was saved.

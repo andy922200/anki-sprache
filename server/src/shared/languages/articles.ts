@@ -3,10 +3,10 @@ import type { Gender } from '@/generated/prisma/client.js'
 // `Gender` is grammatical gender, the same for every language; each language maps it to its own article.
 // A language missing here has no article (or none we show), so cards, audio and the UI skip it.
 const ARTICLES: Record<string, Partial<Record<Gender, string>>> = {
-  de: { MASCULINE: 'der', FEMININE: 'die', NEUTER: 'das' },
-  pt: { MASCULINE: 'o', FEMININE: 'a' },
-  fr: { MASCULINE: 'le', FEMININE: 'la' },
-  es: { MASCULINE: 'el', FEMININE: 'la' },
+  'de-DE': { MASCULINE: 'der', FEMININE: 'die', NEUTER: 'das' },
+  'pt-PT': { MASCULINE: 'o', FEMININE: 'a' },
+  'fr-FR': { MASCULINE: 'le', FEMININE: 'la' },
+  'es-ES': { MASCULINE: 'el', FEMININE: 'la' },
 }
 
 const FRENCH_ELIDED_ARTICLE = "l'"
@@ -64,7 +64,7 @@ export function genderArticle(
 ): string | null {
   if (!gender) return null
   const article = ARTICLES[languageCode]?.[gender] ?? null
-  if (article && languageCode === 'fr' && elidesInFrench(lemma)) return FRENCH_ELIDED_ARTICLE
+  if (article && languageCode === 'fr-FR' && elidesInFrench(lemma)) return FRENCH_ELIDED_ARTICLE
   return article
 }
 

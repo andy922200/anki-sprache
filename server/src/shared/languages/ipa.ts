@@ -48,7 +48,7 @@ const IPA_RULES: Record<
   string,
   { normalize: (ipa: string) => string; isImpossible: (lemma: string, ipa: string) => boolean }
 > = {
-  pt: { normalize: normalizePortugueseIpa, isImpossible: hasImpossiblePortugueseConsonant },
+  'pt-PT': { normalize: normalizePortugueseIpa, isImpossible: hasImpossiblePortugueseConsonant },
 }
 
 /**

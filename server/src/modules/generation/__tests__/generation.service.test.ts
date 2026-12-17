@@ -86,8 +86,8 @@ function setup(
   const prisma = {
     userSettings: {
       findUnique: vi.fn(async () => ({
-        targetLanguageCode: 'pt',
-        nativeLanguageCode: 'en',
+        targetLanguageCode: 'pt-PT',
+        nativeLanguageCode: 'en-US',
         cefrLevel: 'A2',
         dailyNewCount: 2,
         preferredLlmProvider: 'GOOGLE',
@@ -253,7 +253,7 @@ describe('generateForUser', () => {
 
     expect(prisma.vocabularyCard.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: { in: ['learned'] }, languageCode: 'pt' },
+        where: { id: { in: ['learned'] }, languageCode: 'pt-PT' },
         select: { lemma: true },
         orderBy: { createdAt: 'desc' },
         take: MAX_LEARNED_WORDS_TO_AVOID,
@@ -593,7 +593,7 @@ describe('candidate words not worth a card', () => {
 
     expect(prisma.vocabularyCard.findFirst).toHaveBeenCalledWith({
       where: {
-        languageCode: 'pt',
+        languageCode: 'pt-PT',
         lemma: 'obrigado',
         partOfSpeech: { in: ['ADJECTIVE', 'INTERJECTION'] },
       },
@@ -827,7 +827,7 @@ describe('fanOutDailyGeneration', () => {
           {
             id: 'u1',
             timezone: opts.timezone ?? 'Asia/Taipei',
-            settings: { targetLanguageCode: 'pt' },
+            settings: { targetLanguageCode: 'pt-PT' },
           },
         ]),
       },
@@ -861,7 +861,7 @@ describe('fanOutDailyGeneration', () => {
         userId_generationDate_languageCode: {
           userId: 'u1',
           generationDate: TAIPEI_DAY,
-          languageCode: 'pt',
+          languageCode: 'pt-PT',
         },
       },
     })

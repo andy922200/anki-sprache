@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest'
 import { scheduleReview } from '../scheduler.js'
 
 const NOW = new Date('2026-03-10T08:00:00.000Z')
+const CARD_ID = 'card-1'
 const MINUTE = 60_000
 const DAY = 24 * 60 * MINUTE
 
-type Current = NonNullable<Parameters<typeof scheduleReview>[0]>
+type Current = NonNullable<Parameters<typeof scheduleReview>[1]>
 
 const ago = (ms: number) => new Date(NOW.getTime() - ms)
 const minutesUntil = (due: Date) => (due.getTime() - NOW.getTime()) / MINUTE
@@ -33,7 +34,7 @@ describe('first review of a card', () => {
     ['HARD', 5.5],
     ['GOOD', 10],
   ] as const)('%s keeps it in learning, back in %s minutes', (rating, minutes) => {
-    const { nextState, snapshot } = scheduleReview(null, rating, NOW)
+    const { nextState, snapshot } = scheduleReview(CARD_ID, null, rating, NOW)
 
     expect(nextState).toMatchObject({
       state: 'LEARNING',
@@ -54,7 +55,7 @@ describe('first review of a card', () => {
   })
 
   it('EASY graduates it straight to review, days ahead', () => {
-    const { nextState } = scheduleReview(null, 'EASY', NOW)
+    const { nextState } = scheduleReview(CARD_ID, null, 'EASY', NOW)
 
     expect(nextState.state).toBe('REVIEW')
     expect(nextState.scheduledDays).toBeGreaterThanOrEqual(1)
@@ -65,9 +66,9 @@ describe('first review of a card', () => {
 describe('later reviews', () => {
   // The step a learning card is on is stored between reviews; losing it would repeat steps.
   it('graduates on the second GOOD, using the stored learning step', () => {
-    const first = scheduleReview(null, 'GOOD', NOW).nextState
+    const first = scheduleReview(CARD_ID, null, 'GOOD', NOW).nextState
 
-    const second = scheduleReview(first, 'GOOD', first.due).nextState
+    const second = scheduleReview(CARD_ID, first, 'GOOD', first.due).nextState
 
     expect(first.learningSteps).toBe(1)
     expect(second).toMatchObject({ state: 'REVIEW', reps: 2 })
@@ -75,7 +76,7 @@ describe('later reviews', () => {
   })
 
   it('counts a lapse and relearns a forgotten review card', () => {
-    const { nextState, snapshot } = scheduleReview(reviewCard(), 'AGAIN', NOW)
+    const { nextState, snapshot } = scheduleReview(CARD_ID, reviewCard(), 'AGAIN', NOW)
 
     expect(nextState).toMatchObject({ state: 'RELEARNING', reps: 5, lapses: 2 })
     expect(minutesUntil(nextState.due)).toBe(10)
@@ -90,7 +91,7 @@ describe('later reviews', () => {
 
   it('spaces the card further the easier it was', () => {
     const [hard, good, easy] = (['HARD', 'GOOD', 'EASY'] as const).map(
-      (rating) => scheduleReview(reviewCard(), rating, NOW).nextState,
+      (rating) => scheduleReview(CARD_ID, reviewCard(), rating, NOW).nextState,
     )
 
     expect(hard!.scheduledDays).toBeLessThan(good!.scheduledDays)
@@ -100,8 +101,8 @@ describe('later reviews', () => {
   })
 
   it('rewards remembering after a longer gap with more stability', () => {
-    const soon = scheduleReview(reviewCard({ lastReview: ago(DAY) }), 'GOOD', NOW)
-    const late = scheduleReview(reviewCard({ lastReview: ago(30 * DAY) }), 'GOOD', NOW)
+    const soon = scheduleReview(CARD_ID, reviewCard({ lastReview: ago(DAY) }), 'GOOD', NOW)
+    const late = scheduleReview(CARD_ID, reviewCard({ lastReview: ago(30 * DAY) }), 'GOOD', NOW)
 
     expect(late.nextState.stability).toBeGreaterThan(soon.nextState.stability)
   })
@@ -109,7 +110,7 @@ describe('later reviews', () => {
   it('never schedules past the 100-year cap', () => {
     const card = reviewCard({ stability: 1_000_000, scheduledDays: 36500 })
 
-    const { nextState } = scheduleReview(card, 'EASY', NOW)
+    const { nextState } = scheduleReview(CARD_ID, card, 'EASY', NOW)
 
     expect(nextState.scheduledDays).toBeLessThanOrEqual(36500)
   })
@@ -117,8 +118,25 @@ describe('later reviews', () => {
   it('leaves the stored card it was given unchanged', () => {
     const card = reviewCard()
 
-    scheduleReview(card, 'AGAIN', NOW)
+    scheduleReview(CARD_ID, card, 'AGAIN', NOW)
 
     expect(card).toEqual(reviewCard())
+  })
+})
+
+describe('interval fuzz', () => {
+  const intervalFor = (cardId: string) =>
+    scheduleReview(cardId, reviewCard({ stability: 30, scheduledDays: 30 }), 'GOOD', NOW).nextState
+      .scheduledDays
+
+  it('gives the same card and review the same interval every time', () => {
+    expect(intervalFor('card-a')).toBe(intervalFor('card-a'))
+  })
+
+  // The fuzz is seeded by the card id; one id for every card would undo the spreading.
+  it('spreads different cards at the same stage over different days', () => {
+    const days = new Set(Array.from({ length: 50 }, (_, i) => intervalFor(`card-${i}`)))
+
+    expect(days.size).toBeGreaterThan(3)
   })
 })

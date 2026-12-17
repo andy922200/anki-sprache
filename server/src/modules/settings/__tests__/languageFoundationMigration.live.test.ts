@@ -65,13 +65,13 @@ describe.skipIf(!ADMIN_URL)('Traditional Chinese language code (live Postgres)',
   }
 
   it('moves accounts on the old code to zh-TW and touches nothing else', async () => {
-    const { db, deployAll } = await prepare()
+    const { db, deployBefore: deployThroughHistory } = await prepare()
     await seedUser(db, 'u-en', { native: 'en', ui: 'EN', target: 'de' })
     await seedUser(db, 'u-zh-en', { native: 'zh', ui: 'EN', target: 'de' })
     await seedUser(db, 'u-zh', { native: 'zh', ui: 'ZH_TW', target: 'en' })
     const before = await settingsOf(db)
 
-    deployAll()
+    deployThroughHistory('_region_language_codes')
 
     const renamed = (row: SettingsRow): SettingsRow =>
       row.nativeLanguageCode === 'zh' ? { ...row, nativeLanguageCode: 'zh-TW' } : row
@@ -79,7 +79,7 @@ describe.skipIf(!ADMIN_URL)('Traditional Chinese language code (live Postgres)',
   })
 
   it('moves translations of both kinds to zh-TW and keeps every row', async () => {
-    const { db, deployAll } = await prepare()
+    const { db, deployBefore: deployThroughHistory } = await prepare()
     await db.$executeRawUnsafe(
       `INSERT INTO "VocabularyCard" (id, "languageCode", lemma, "partOfSpeech", "cefrLevel", "updatedAt")
        VALUES ('c1', 'de', 'Haus', 'NOUN'::"PartOfSpeech", 'A1', now())`,
@@ -96,7 +96,7 @@ describe.skipIf(!ADMIN_URL)('Traditional Chinese language code (live Postgres)',
        VALUES ('et-zh', 'e1', 'zh', '這房子。'), ('et-en', 'e1', 'en', 'The house.')`,
     )
 
-    deployAll()
+    deployThroughHistory('_region_language_codes')
 
     const cardTranslations = await db.$queryRawUnsafe<{ id: string; code: string }[]>(
       `SELECT id, "nativeLanguageCode" AS code FROM "CardTranslation" ORDER BY id`,
@@ -115,8 +115,8 @@ describe.skipIf(!ADMIN_URL)('Traditional Chinese language code (live Postgres)',
   })
 
   it('renames the language row, keeps the others, and keeps the foreign key', async () => {
-    const { db, deployAll } = await prepare()
-    deployAll()
+    const { db, deployBefore: deployThroughHistory } = await prepare()
+    deployThroughHistory('_region_language_codes')
 
     const languages = await db.$queryRawUnsafe<{ code: string }[]>(
       `SELECT code FROM "Language" ORDER BY code`,
@@ -129,12 +129,12 @@ describe.skipIf(!ADMIN_URL)('Traditional Chinese language code (live Postgres)',
   })
 
   it('does nothing to the language rows when zh-TW already exists', async () => {
-    const { db, deployAll } = await prepare()
+    const { db, deployBefore: deployThroughHistory } = await prepare()
     await db.$executeRawUnsafe(
       `INSERT INTO "Language" (code, name, "nativeName") VALUES ('zh-TW', 'Chinese (Traditional)', '繁體中文')`,
     )
 
-    deployAll()
+    deployThroughHistory('_region_language_codes')
 
     const languages = await db.$queryRawUnsafe<{ code: string }[]>(
       `SELECT code FROM "Language" ORDER BY code`,
@@ -143,8 +143,8 @@ describe.skipIf(!ADMIN_URL)('Traditional Chinese language code (live Postgres)',
   })
 
   it('gives a new account the Traditional Chinese defaults', async () => {
-    const { db, deployAll } = await prepare()
-    deployAll()
+    const { db, deployBefore: deployThroughHistory } = await prepare()
+    deployThroughHistory('_region_language_codes')
 
     await db.$executeRawUnsafe(
       `INSERT INTO "User" (id, email, "displayName", "updatedAt") VALUES ('u-new', 'new@example.test', 'n', now())`,
@@ -158,7 +158,7 @@ describe.skipIf(!ADMIN_URL)('Traditional Chinese language code (live Postgres)',
   })
 
   it('changes only the two column defaults', async () => {
-    const { db, deployAll } = await prepare()
+    const { db, deployBefore: deployThroughHistory } = await prepare()
     const defaults = () =>
       db.$queryRawUnsafe<{ column_name: string; column_default: string | null }[]>(
         `SELECT column_name, column_default FROM information_schema.columns
@@ -169,7 +169,7 @@ describe.skipIf(!ADMIN_URL)('Traditional Chinese language code (live Postgres)',
       "'en'::text",
     )
 
-    deployAll()
+    deployThroughHistory('_region_language_codes')
     const after = await defaults()
 
     expect(after.filter((c, i) => c.column_default !== before[i]?.column_default)).toEqual([

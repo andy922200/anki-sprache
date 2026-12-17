@@ -27,7 +27,7 @@
 
 ## 既有工具必用
 
-- **FSRS 排程**：一切 `UserCardState` 更新必經 `server/src/shared/fsrs/scheduler.ts`；前端**不得**自行計算下次到期日。ts-fsrs 6 已移除 `elapsed_days`，不需要這個欄位，**不要**新增對應的 Prisma 欄位。
+- **FSRS 排程**：一切 `UserCardState` 更新必經 `server/src/shared/fsrs/scheduler.ts`；前端**不得**自行計算下次到期日。排程器用 `DefaultScheduler`，**明確指定 `version: 'FSRS-6'`**（它的預設模型是 FSRS-7，已存的 stability／difficulty 來自 FSRS-6，換模型要另做遷移）；fuzz 以「卡片 id＋複習次數」為種子，所以 `scheduleReview` 要傳真實的 `cardId`，傳同一個 id 會讓同階段的卡片全部排到同一天。ts-fsrs 6 已移除 `elapsed_days`，不需要這個欄位，**不要**新增對應的 Prisma 欄位。
 - **複習寫入**：`POST /reviews` 對 `UserCardState` 一律有條件寫入（`updateMany` 帶讀到的 `reps`，新卡用 `createMany({ skipDuplicates: true })`），寫入筆數為 0 表示另一個請求先到：不寫 `ReviewLog`，回 200 與已存的狀態。晚到的重複請求靠前端送的 `reps`（它顯示該卡時的複習次數）：和資料庫不同**且卡片尚未到期**就同樣不寫入；已到期代表是新的一次複習，照常寫。`reps` 為選填，舊版頁面不送時照舊處理。
 - **BullMQ Queue**：新增佇列於 `shared/plugins/bullmq.plugin.ts` 註冊；生成類任務必搭 Redis 鎖避免同 `userId + date` 重複執行，一律用 `shared/lock/redisLock.ts` 的 `acquireLock()`，不要直接 `SET ... NX` 再 `DEL`：它以隨機 token 當值、工作進行中每 TTL 的三分之一續期（所以 TTL 不必涵蓋 LLM 的最壞耗時，行程當掉後最多一個 TTL 就釋放），`release()` 只刪自己持有的鎖。worker 收到停止訊號後最多等 `SHUTDOWN_DEADLINE_MS`（`shared/process/shutdown.ts`）就結束：Redis 連不上時 BullMQ 的 `close()` 永遠不會完成。超過時間的工作由 BullMQ 當作 stalled 重跑。
 - **LLM 呼叫**：統一透過 `shared/llm/llmClient.ts` 工廠 + `retry.ts` 指數退避，prompt 放 `shared/llm/prompts/`；每次呼叫都必須寫入 `LlmUsageLog`（成功 / 失敗皆是）。回覆已收到卻讀不出來時，失敗紀錄也要帶上該次的 token（供應商照樣計費）；請求本身失敗才沒有 token。
@@ -37,7 +37,9 @@
 - **每日單字生成**：改動 `generation.service.ts` 前先讀 [generation.md](./generation.md)，守住其中的順序與不變量。
 - **TTS 音檔**：一律經 `modules/audio/audio.service.ts` 的 `ensureAudio()`，不要直接呼叫 TTS 或 R2。
   - 流程：讀到 `audioUrl` 先以 `objectExists` 驗證 R2 上真的有（被外部刪掉就清掉欄位重做）→ Redis 鎖 `tts:lock:<kind>:<id>`（TTL 30 秒、持續續期，拿不到就輪詢等對手結果，最多 20 秒）→ 以 `buildAudioKey(kind, languageCode, text)` 算 content-addressed key，R2 已有就只回寫 URL，沒有才呼叫 `shared/tts` 合成並 `uploadAudio`。
-  - 換某語言的語音時，三件事要一起做：`shared/tts/adapters/google.ts` 的 `VOICE_MAP`、`r2.ts` 的 `VOICE_FOLDERS`（音檔快取一年，同一個 key 換內容瀏覽器仍播舊的）、一個清掉該語言 `audioUrl` 的 migration（前端拿到已存的網址會直接播，不會再問後端）。
+  - key 為 `audio/<kind>/<語言代碼>/<hash>.mp3`，不含語音版本。音檔快取一年，同一個 key 換了內容瀏覽器仍播舊的，且 `ensureAudio` 見 R2 已有同 key 就只回寫 URL、不會重新合成，所以只改 `google.ts` 的 `VOICE_MAP`（或只清 `audioUrl`）換不掉既有音檔。
+  - 換某語言的語音時，要讓新音檔落在新的 key（目前只有改語言代碼會做到，例如 DD-002 的 `pt` → `pt-PT`），再搭配一個清掉該語言 `audioUrl` 的 migration（前端拿到已存的網址會直接播，不會再問後端）。同一代碼換語音所需的 key 區隔機制尚未實作，遇到時再於 `r2.ts` 設計並更新本條，不要預先加。
+  - 代碼改名後，舊 key（例如 `audio/lemma/pt/pt-PT/`）仍被既有卡片引用，`audit:audio` 與 `prune:audio:lang` 對舊代碼的前綴要先確認沒有卡片引用再清（見 DD-002）。
   - 單字音檔唸的是「冠詞 + 單字」（如 `die Stadt`、`a palavra`），冠詞來自 `shared/languages/articles.ts` 的 `genderArticle()`，與卡片 DTO 的 `article` 是同一份。
   - 例句會被 LLM 重新生成，其音檔不會去重；刪音檔或換語言時用 [setup-and-commands.md](./setup-and-commands.md) 的維護腳本清孤兒。
   - 本機 dev 與正式環境用不同 R2 bucket（設在各自的 `.env`），避免 dev 播放產生的例句音檔污染正式桶。
@@ -48,7 +50,7 @@
 - **開關在資料庫**：`Language.enabled`。啟用或停用只要改這個欄位（例：`UPDATE "Language" SET enabled = true WHERE code = 'fr';`），不用改程式碼或重新部署。`prisma/seed.ts` 每次啟動只補缺的語言，**不會**覆蓋既有列的 `enabled`。
 - **停用的效果**：目標語言被停用的使用者，每日排程會跳過他們；`POST /generate/today`、`POST /generate/more` 回 400 `TARGET_LANGUAGE_DISABLED`；`GET /generate/status` 的 `targetLanguageEnabled` 為 `false`，Dashboard 據此提示並停用生成按鈕。既有卡片仍可複習。設定頁會保留使用者目前的選項並標示「未開放」；只有「改變」目標語言時才要求該語言已啟用。
 - **`Gender` 是語法性別，不是冠詞**：所有語言共用 `MASCULINE` / `FEMININE` / `NEUTER`（德文 `der` / `die` / `das` 對應這三個值），冠詞由 `shared/languages/articles.ts` 依「語言＋性別」查表。
-- **新增一個語言要補**：`shared/llm/prompts/dailyWords.ts` 的 `LEMMA_CONVENTIONS`（去冠詞與性別對應、prompt 規則）、`shared/languages/articles.ts`（顯示與發音的冠詞）、`shared/tts/adapters/google.ts` 的 `VOICE_MAP`，以及 `Language` 資料列。有多種變體的語言要在 `shared/languages/varieties.ts` 指定教哪一種，和語音一致（`pt` 是葡萄牙的葡語）。目前 `de`、`pt`、`fr`、`es` 有冠詞規則；`ja`、`zh`、`en` 沒有，也不需要。
+- **新增一個語言要補**：`shared/llm/prompts/dailyWords.ts` 的 `LEMMA_CONVENTIONS`（去冠詞與性別對應、prompt 規則）、`shared/languages/articles.ts`（顯示與發音的冠詞）、`shared/tts/adapters/google.ts` 的 `VOICE_MAP`，以及 `Language` 資料列。有多種變體的語言要在 `shared/languages/varieties.ts` 指定教哪一種，和語音一致（`pt-PT` 是葡萄牙的葡語）。目前 `de-DE`、`pt-PT`、`fr-FR`、`es-ES` 有冠詞規則；`ja-JP`、`zh-TW`、`en-US` 沒有，也不需要。
 - 法文名詞以母音或不送氣的 h 開頭時，冠詞是 `l'`（`l'eau`、`l'homme`），送氣 h（`le haricot`）則保留 `le` / `la`；規則與送氣 h 清單在 `articles.ts`，冠詞與單字的組合（`l'` 後不加空格）用同一份的 `withArticle()`，音檔文字也走它。`l'` 開頭的詞條存進資料庫時沒有性別，陰陽性由 LLM 的 `gender` 欄位決定。西班牙文用 `el` 的陰性名詞（`agua`）目前仍顯示 `la`。
 
 ## 後端 API 權限矩陣
@@ -63,7 +65,7 @@
 | GET | `/me` | ✅ | 個人資料 |
 | PATCH | `/me` | ✅ | `displayName`、`timezone` |
 | GET | `/me/settings` | ✅ | 學習偏好 |
-| PATCH | `/me/settings` | ✅ | 目標語言、CEFR、每日新詞數、待複習上限、LLM 偏好、主題；`nativeLanguageCode` 與 `uiLanguage` 只接受固定值 `zh-TW` / `ZH_TW`（其他值回 400，同值相容）。目標語言不可**變更為** `zh-TW`，且變更目標或母語後兩者不得相同（400）；只檢查有變更的欄位，所以已在學中文的舊帳號仍可儲存其他設定。`GET` 的回應不收緊，舊帳號可能仍是 `en` / `EN` |
+| PATCH | `/me/settings` | ✅ | 目標語言、CEFR、每日新詞數、待複習上限、LLM 偏好、主題；`nativeLanguageCode` 與 `uiLanguage` 只接受固定值 `zh-TW` / `ZH_TW`（其他值回 400，同值相容）。目標語言不可**變更為** `zh-TW`，且變更目標或母語後兩者不得相同（400）；只檢查有變更的欄位，所以已在學中文的舊帳號仍可儲存其他設定。`GET` 的回應不收緊，舊帳號可能仍是 `en-US` / `EN` |
 | GET | `/me/llm-keys` | ✅ | 回傳 masked 指紋 |
 | PUT | `/me/llm-keys/:provider` | ✅ | `provider` ∈ {OPENAI, ANTHROPIC, GOOGLE} |
 | DELETE | `/me/llm-keys/:provider` | ✅ | — |

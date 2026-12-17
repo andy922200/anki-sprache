@@ -185,12 +185,12 @@
     "blockingNav": "Generation in progress — please wait until it finishes."
   },
   "languages": {
-    "de": "German",
-    "en": "English",
-    "es": "Spanish",
-    "fr": "French",
-    "ja": "Japanese",
-    "pt": "Portuguese (European)",
+    "de-DE": "German",
+    "en-US": "English",
+    "es-ES": "Spanish",
+    "fr-FR": "French",
+    "ja-JP": "Japanese",
+    "pt-PT": "Portuguese (European)",
     "zh-TW": "Traditional Chinese"
   },
   "theme": {
