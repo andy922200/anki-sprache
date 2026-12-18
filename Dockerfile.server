@@ -40,4 +40,4 @@ WORKDIR /repo/server
 # 檔案維持 root 所有：應用程式只需要讀取
 USER node
 EXPOSE 3000
-CMD ["sh", "-c", "node_modules/.bin/prisma migrate deploy && node_modules/.bin/tsx prisma/seed.ts && node dist/index.js"]
+CMD ["sh", "-c", "case \"$DATABASE_URL\" in *\"?\"*) separator='&';; *) separator='?';; esac; DATABASE_URL=\"${DATABASE_URL}${separator}options=-c%20lock_timeout%3D5000%20-c%20statement_timeout%3D60000\" node_modules/.bin/prisma migrate deploy && node_modules/.bin/tsx prisma/seed.ts && exec node dist/index.js"]

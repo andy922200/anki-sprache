@@ -10,6 +10,7 @@ on:
       - pnpm-lock.yaml
       - deploy/compose.yml
       - deploy/backup.sh
+      - deploy/rollout.sh
       - .github/workflows/deploy.yml
       - .github/workflows/server-check.yml
   workflow_dispatch:
@@ -25,6 +26,7 @@ env:
 jobs:
   # 任一步失敗就不會建映像，也不會部署
   check:
+    if: github.ref == 'refs/heads/master'
     uses: ./.github/workflows/server-check.yml
     permissions:
       contents: read
@@ -35,6 +37,9 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      server_digest: ${{ steps.digest.outputs.server_digest }}
+      worker_digest: ${{ steps.digest.outputs.worker_digest }}
     strategy:
       matrix:
         target: [server, worker]
@@ -47,19 +52,28 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: docker/build-push-action@v7
+        id: image
         with:
           context: .
           file: Dockerfile.${{ matrix.target }}
           push: true
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           tags: |
             ${{ env.IMAGE_PREFIX }}-${{ matrix.target }}:latest
             ${{ env.IMAGE_PREFIX }}-${{ matrix.target }}:${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+      - name: Export image digest
+        id: digest
+        env:
+          TARGET: ${{ matrix.target }}
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: printf '%s_digest=%s\n' "$TARGET" "$DIGEST" >> "$GITHUB_OUTPUT"
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Install cloudflared
         run: |
@@ -81,21 +95,14 @@ jobs:
             ProxyCommand cloudflared access ssh --hostname %h --id ${{ secrets.CF_ACCESS_CLIENT_ID }} --secret ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           CFG
       - uses: actions/checkout@v7
-      - name: Sync compose.yml and backup.sh
+      - name: Roll out the checked images over SSH
+        env:
+          SERVER_DIGEST: ${{ needs.build.outputs.server_digest }}
+          WORKER_DIGEST: ${{ needs.build.outputs.worker_digest }}
         run: |
-          scp deploy/compose.yml anki-deploy:~/deploy/compose.yml
-          # 先傳成暫存檔再改名：cron 可能正在跑舊的 backup.sh，就地覆寫會讓執行中的 bash 讀到被換掉的內容
-          scp deploy/backup.sh anki-deploy:~/deploy/backup.sh.new
-          ssh anki-deploy 'chmod 755 ~/deploy/backup.sh.new && mv -f ~/deploy/backup.sh.new ~/deploy/backup.sh'
-      # 備份失敗就停在這裡：換版本（含 migration）之前沒有回滾點，不能繼續
-      - name: Backup database
-        run: ssh anki-deploy 'cd ~/deploy && ./backup.sh'
-      - name: Pull and restart
-        run: ssh anki-deploy 'cd ~/deploy && docker compose pull server worker && docker compose up -d && docker image prune -f'
-      - name: Health check
-        run: |
-          for i in $(seq 1 12); do
-            curl -fsS https://anki-api.smlpoints.com/health && exit 0
-            sleep 5
-          done
-          exit 1
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$SERVER_DIGEST" =~ ^sha256:[a-f0-9]{64}$ && "$WORKER_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          staging=$(ssh anki-deploy 'cd ~/deploy && mktemp -d .rollout.XXXXXXXX')
+          [[ "$staging" =~ ^\.rollout\.[a-zA-Z0-9]{8}$ ]]
+          scp deploy/compose.yml deploy/backup.sh deploy/rollout.sh "anki-deploy:deploy/$staging/"
+          ssh anki-deploy "cd ~/deploy && timeout --signal=TERM --kill-after=45s 12m bash '$staging/rollout.sh' '$staging' '$GITHUB_SHA' '$SERVER_DIGEST' '$WORKER_DIGEST'"

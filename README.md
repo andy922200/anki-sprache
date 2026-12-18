@@ -131,7 +131,7 @@ Access Token 只存在記憶體、Refresh Token 僅存 httpOnly cookie，使用�
 
 ### 自動佈署（GitHub Actions）
 
-推到 `master` 且動到後端相關檔案時，[`deploy.yml`](./.github/workflows/deploy.yml) 會先呼叫 [`server-check.yml`](./.github/workflows/server-check.yml) 跑後端的型別檢查、lint、格式與測試（動到後端相關檔案的 PR 也會跑），全部通過才把 `server`、`worker` 映像 build 後推到 GHCR，再經 Cloudflare Tunnel SSH 進 VM 執行 `docker compose pull && up -d`，最後打 `/health` 確認。每次佈署前會先把 `deploy/compose.yml` 與 `deploy/backup.sh` 複製到 VM 的 `~/deploy/`（覆蓋原檔），所以兩者都以 repo 為準；`.env`、`app.env`、`backup.env` 不同步，維持只存在 VM。接著執行 `backup.sh` 備份資料庫，**備份失敗就停在這裡，不會換版本**（換版本時 `server` 會跑 migration，沒有備份就沒有回滾點）。VM 上不需要 clone 原始碼。
+推到 `master` 且動到後端相關檔案時，[`deploy.yml`](./.github/workflows/deploy.yml) 會先呼叫 [`server-check.yml`](./.github/workflows/server-check.yml) 跑後端的型別檢查、lint、格式與測試（動到後端相關檔案的 PR 也會跑），全部通過才把 `server`、`worker` 映像 build 後推到 GHCR，再經 Cloudflare Tunnel SSH 至 VM，停止應用程式寫入並備份。備份成功後，依映像 digest 先啟動 Server，確認 Migration 與就緒檢查通過才啟動 Worker。部署及維護窗口的區別見 [部署指南](./.agents/guides/deployment.md)。每次佈署會把 `deploy/compose.yml`、`deploy/backup.sh` 與 `deploy/rollout.sh` 複製到 VM 的暫存目錄，由 `rollout.sh` 取得鎖後覆蓋 `~/deploy/` 的前兩者，所以都以 repo 為準；`.env`、`app.env`、`backup.env` 不同步，維持只存在 VM。接著執行 `backup.sh` 備份資料庫，**備份失敗就停在這裡，不會換版本**（換版本時 `server` 會跑 migration，沒有備份就沒有回滾點）。VM 上不需要 clone 原始碼。部署用的內部就緒檢查不受 API 維護規則影響。
 
 前端另由 [`app-check.yml`](./.github/workflows/app-check.yml) 檢查（lint、格式、測試、型別與 build），在 PR 與推到 `master` 且動到前端相關檔案時執行。Cloudflare Pages 自行從 Git 建置，不會等它的結果，請在合併 PR 前確認為綠燈。
 
@@ -167,7 +167,7 @@ Pages 由 Cloudflare 自己從 Git 建置，不經 `deploy.yml`。[`pages.yml`](
 
 ### 備份與還原
 
-`deploy/backup.sh` 以 `pg_dump -Fc` 匯出並上傳到 R2。每次自動佈署前會先跑一次（見上方「自動佈署」），也建議用 cron 每天執行（VM 時區為 UTC）：
+`deploy/backup.sh` 以 `pg_dump -Fc` 匯出，確認非空且 `pg_restore --list` 可讀後上傳到 R2。每次匯出有獨立的暫存目錄及物件名稱。每次自動佈署前會先跑一次（見上方「自動佈署」），也建議用 cron 每天執行（VM 時區為 UTC）：
 
 ```
 0 19 * * * /home/ubuntu/deploy/backup.sh >> /home/ubuntu/deploy/backup.log 2>&1

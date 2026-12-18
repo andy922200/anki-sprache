@@ -63,6 +63,7 @@ vi.mock('bullmq', () => ({
   },
   Worker: class {
     on = vi.fn()
+    waitUntilReady = vi.fn()
     constructor(name: string, processor: Processor) {
       mocks.registerWorker(name, processor)
     }

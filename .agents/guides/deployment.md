@@ -16,8 +16,10 @@
 - Redis 必須維持 `noeviction`（BullMQ 要求，否則排隊中的 job 可能無聲消失）。
 - `Dockerfile.server` / `Dockerfile.worker` 的 `prisma generate` 需帶佔位的 `DATABASE_URL`（`prisma.config.ts` 載入時就要求該變數），否則在沒有注入環境變數的建置環境會失敗。
 - `server` 容器啟動時會自動跑 `prisma migrate deploy` 與 `prisma/seed.ts`；seed 內有 `Language` 表 count 守衛，只會在全新 DB 插入種子資料，既有資料不會被覆寫。所以新增或停用語言不能只改 seed，既有資料庫需要另寫 migration。
-- `deploy` job 在 `docker compose pull` 之前必須先跑 `backup.sh`，且備份失敗要擋住佈署（勿加 `continue-on-error`、勿把備份挪到佈署之後）。
-- `compose.yml` 與 `backup.sh` 由 `.github/workflows/deploy.yml` 在每次佈署時覆蓋到 VM（`backup.sh` 先傳成暫存檔再 `mv`，避免 cron 正在執行時被就地改寫）；複製到 VM 的檔案都要列在 `deploy.yml` 的 `paths`（`deployWorkflow.test.ts` 把關），否則只改它不會佈署；`deploy/.env`、`app.env`、`backup.env` 只存在 VM，不進 repo。
+- 一般自動部署由 `deploy/rollout.sh` 停止舊 Server 與 Worker、備份、拉取當次建置的映像。備份失敗時停止，維護人員核對後再恢復服務。
+- Actions 使用 `deploy` concurrency group，遠端以 `flock` 保護 Compose 同步、停寫及重建。每次 SSH 傳至獨立暫存目錄。鎖可阻擋 SSH 中斷後尚未結束的遠端 rollout。Ubuntu 主機需提供 `flock` 和 `timeout`。
+- SHA 標籤供查找，部署取用同次 build 輸出的兩個 registry digest，另驗 OCI revision label 和正在執行的 image ID。Server 的 Migration 連線設有 5 秒 lock timeout 與 60 秒 statement timeout。Migration 與 seed 都成功後才有內部 `/health`。Worker 在 Server 就緒後啟動，等待兩個 BullMQ consumer 就緒。指令只重建應用程式服務，保留 PostgreSQL、Redis、cloudflared 與具名 volume。失敗或取消時停止應用程式容器，先檢查 DB、映像、佇列及已完成工作。
+- `compose.yml`、`backup.sh` 與遠端 rollout 程式以 repo 為準。同步腳本應列入 workflow paths。正式 `.env`、`app.env`、`backup.env` 留在 VM。前端及後端 workflows 繼續獨立。
 
 ## 資料遷移與回退
 
@@ -26,6 +28,28 @@
 - 回退時先確認舊程式與目前資料及 schema 是否相容；舊映像即使啟動成功，也可能到執行期才因資料格式不相容而失敗。須事先規劃資料回退或備份還原及新資料的處理，不修改歷史 migration，也不要把一次性反向 SQL 放入 `prisma/migrations/` 以免後續部署自動套用。
 - 繁中母語及地區語言代碼遷移的歷史切換條件與回退限制，包含後者的反向 SQL，保存在 [Git 歷史](https://github.com/andy922200/anki-sprache/commit/0be879147fd5af25fff47df8449a449e7f9eba51)。兩次遷移均不能只回退映像；地區代碼的反向對照前須處理新增變體，且不會還原新版期間產生的資料。操作前仍須重新評估適用性並取得授權。
 - 繁中母語遷移的部署後使用者分布複查紀錄尚未找到；發版前稽核見 [PR #26](https://github.com/andy922200/anki-sprache/pull/26)，後續若需確認，依 [正式 DB 唯讀稽核](./security.md#正式-db-唯讀稽核)逐次取得授權並記錄結果。
+
+## 映像保護與清理
+
+`rollout.sh` 在部署成功後才清理，只清 dangling 映像，不增加排程或額外服務。
+
+- **受控 Tag**：每個服務在本機只有 `anki-local/<server|worker>:running`（目前執行中）與 `:previous`（上一個成功部署）。腳本在變更任何服務前，先把目前執行的映像補上 `:running`。成功後才把先前的 `:running` 移到 `:previous`，再把新映像標成 `:running`；重新部署相同映像時保留原本的 `:previous`。失敗的部署不動這兩個 Tag，下一次仍以最後一次成功的映像為回退對象。
+- **清理條件**：兩個服務的 `:running`、`:previous` 都寫入並回讀相符後，才執行 `docker image prune --force`。保護失敗時跳過清理並顯示 `WARNING: rollback images are not protected`；清理指令失敗時顯示 `WARNING: dangling image cleanup failed`。兩者都不會讓已就緒的服務退出或回退。失敗、取消與逾時的部署都不清理。
+- **併發**：清理在 rollout 同一把遠端 `flock` 內執行，不會與另一次部署交錯。
+- **禁止**：腳本與人工維護都不使用 `docker image prune -a`、`docker system prune`、`docker volume prune` 或其他擴大範圍的清理；人工只可對已核對的單一 Tag 使用 `docker rmi`（見下方）。PostgreSQL、Redis 與具名 volume 不在清理範圍。
+- **重大 Migration 的回退映像**：切換前在 VM 的 `~/deploy` 釘選目前正在執行的映像。釘選 Tag 為 `anki-local/<server|worker>:pinned-YYYYMMDD`，`rollout.sh` 不會建立、移動或移除，所以不受後續一般部署影響。14 天保護期從服務實際恢復的時間起算（記錄在維護紀錄），不看映像建立時間，也不能只依 Tag 名稱的日期。Tag 日期只是辨識用，同一次切換只保留一組釘選。
+
+  ```bash
+  cd ~/deploy
+  d=$(date -u +%Y%m%d)
+  for s in server worker; do
+    docker tag "$(docker inspect --format '{{.Image}}' "$(docker compose ps --quiet "$s")")" "anki-local/$s:pinned-$d"
+  done
+  docker image ls 'anki-local/*'
+  ```
+
+- **磁碟空間檢查**：部署與維護窗口前用唯讀指令檢查 `df -h /var/lib/docker /tmp` 與 `docker system df`。可用空間至少要容納兩個新映像，加上備份的暫存檔（`backup.sh` 先寫入 `/tmp`，大小參考最近一次備份）。空間不足時先停下來，依下列規範人工處理，不要在部署途中臨時清理。
+- **人工清理**：只移除自己確認過的 Tag，並先用 `docker image ls 'anki-local/*'` 與 `docker ps` 核對。釘選 Tag 須自服務實際恢復時間起滿 14 天（不得只依 Tag 日期提前清理）、確認已通過 Post-audit 與部署後驗證，且另經核准，才可用 `docker rmi anki-local/<服務>:pinned-YYYYMMDD` 移除該 Tag。舊流程遺留的 `ghcr.io/andy922200/anki-*:latest` 與 SHA Tag 只在新流程已成功部署，且不再需要作為回退映像時，才逐一以 `docker rmi <完整名稱:Tag>` 移除。
 
 ## 環境變數
 

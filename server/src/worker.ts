@@ -167,8 +167,6 @@ async function main() {
     log.error({ jobId: job?.id }, 'Refresh token cleanup job failed'),
   )
   cleanupWorker.on('error', () => log.error('Refresh token cleanup worker error'))
-  log.info('Workers started')
-
   for (const sig of ['SIGINT', 'SIGTERM'] as const) {
     process.on(sig, async () => {
       log.info(`Received ${sig}, shutting down workers`)
@@ -189,6 +187,10 @@ async function main() {
       process.exit(exitCode)
     })
   }
+
+  await Promise.all([userGenerationWorker.waitUntilReady(), cleanupWorker.waitUntilReady()])
+  // Deployment needs this signal even when LOG_LEVEL suppresses informational logs.
+  console.info('Workers started')
 }
 
 main().catch(() => {
