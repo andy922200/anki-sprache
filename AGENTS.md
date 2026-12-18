@@ -11,7 +11,7 @@
 **Anki-Sprache** 是一套仿 Anki 風格的多語言學習 Web App，核心特色：
 
 - **FSRS 間隔重複**：排程由後端 `ts-fsrs` 實作，非 SM-2。
-- **BYOK LLM 每日生成**：使用者自備 API Key（OpenAI / Anthropic / Google Gemini），伺服器以 AES-256-GCM 加密後儲存；每日依使用者時區於當地 04:00 自動生成當日單字卡。
+- **Managed LLM 按需生成**：使用者請求今日新卡時先配發共用詞庫，再以後端代管的單一模型補足。Redis 以 UTC 日界限制全站上游嘗試次數。
 - **繁中母語、保留多語資料模型**：目前母語與介面語系固定為繁體中文；同一張 `VocabularyCard` 仍可有多筆 `CardTranslation`（依 `nativeLanguageCode` 挑選）。範圍見 [`learning.md`](.agents/guides/learning.md)。
 - **Google Identity Services 登入**：前端取得 ID Token，後端 `google-auth-library` 驗簽後簽發 JWT（access + refresh rotation）。
 
@@ -32,7 +32,7 @@ pnpm monorepo：`app/`（Vue 3 SPA）+ `server/`（Fastify API + BullMQ worker�
 | 改 `app/`（頁面、元件、Pinia store、i18n、Tailwind、路由） | [`.agents/guides/frontend.md`](.agents/guides/frontend.md) |
 | 改 `server/`（路由、Prisma、FSRS、BullMQ、LLM、TTS 音檔、快取、API 清單） | [`.agents/guides/backend.md`](.agents/guides/backend.md) |
 | 改每日單字生成 / `/generate/*` / worker / 補足上限 | [`.agents/guides/generation.md`](.agents/guides/generation.md) |
-| 動認證、JWT、BYOK 加密、Cookie、Rate Limit、CORS | [`.agents/guides/security.md`](.agents/guides/security.md) |
+| 動認證、JWT、代管金鑰、Cookie、Rate Limit、CORS | [`.agents/guides/security.md`](.agents/guides/security.md) |
 | 寫測試，或宣告完成前的驗證流程 | [`.agents/guides/testing.md`](.agents/guides/testing.md) |
 | 部署、Dockerfile、CI、正式環境 env | [`.agents/guides/deployment.md`](.agents/guides/deployment.md) |
 
@@ -135,9 +135,9 @@ pnpm monorepo：`app/`（Vue 3 SPA）+ `server/`（Fastify API + BullMQ worker�
 
 - **Google OAuth 本機測試**：先至 Google Cloud Console 把 `http://localhost:5173` 加入 Authorized JavaScript Origins。
 - **Schema 守門**：後端所有路由必有 Zod schema；改 schema 務必確認 `/docs`（Swagger）仍能正確序列化。
-- **秘密使用**：`MASTER_KEY`、`JWT_*_SECRET`、`GOOGLE_CLIENT_ID` 一律以 env 讀取（經 `config/env.config.ts` 校驗）；範例 / 文件一律使用 `change-me-*` 占位。
+- **秘密使用**：`LLM_API_KEY`、`JWT_*_SECRET`、`GOOGLE_CLIENT_ID` 一律以 env 讀取（經 `config/env.config.ts` 校驗）；範例 / 文件一律使用 `change-me-*` 占位。
 - **發版 PR（`dev` → `master`）**：描述會在合併後**原文發成 Release**（見 README「自動發版」）。含 `feat` / `fix` / `perf` 時，描述只寫版本說明（中英雙語，格式依 `release-notes-from-commit` skill），不放測試紀錄、風險檢查等一般 PR 段落；之後 `dev` 再加東西要同步更新描述。不手動改版號、不打 tag。
-- **時區**：FSRS 排程、每日生成 fan-out 皆以使用者 `timezone` 為準；新增時區相關邏輯請使用 `Intl.DateTimeFormat` 或既有的工具函式，勿用裸 `new Date()` 做日界。
+- **時區**：FSRS 排程與每日卡組以使用者 `timezone` 為準，Managed LLM 安全閥使用 Redis 的 UTC 日界；新增時區相關邏輯請使用 `Intl.DateTimeFormat` 或既有的工具函式，勿用裸 `new Date()` 做日界。
 - **多母語**：生成或顯示翻譯時必經 `CardTranslation` / `ExampleSentenceTranslation` 按使用者 `nativeLanguageCode` 挑選（目前固定 `zh-TW`），不可假設 `en`。
 
 ---

@@ -1,6 +1,6 @@
 # Anki-Sprache
 
-一套仿 Anki 風格的多語言學習 Web App。以 **FSRS** 間隔重複排程、**使用者自備 LLM API Key（BYOK）** 自動生成每日單字卡，以繁體中文解釋，並支援 Google 登入。
+一套仿 Anki 風格的多語言學習 Web App。以 **FSRS** 間隔重複排程、**Managed LLM** 按需補充每日單字卡，以繁體中文解釋，並支援 Google 登入。
 
 > 📖 核心工程規範與 AI 協作指引請見 [`AGENTS.md`](./AGENTS.md)，各領域細節（架構、風格、前後端、安全、測試、部署）拆在 [`.agents/guides/`](./.agents/guides/)。
 
@@ -9,7 +9,7 @@
 ## ✨ 核心特色
 
 - **FSRS 排程**：以 `ts-fsrs` 實作的現代間隔重複演算法，取代傳統 SM-2。
-- **BYOK LLM 生成**：自行提供 OpenAI / Anthropic Claude / Google Gemini API Key，伺服器以 AES-256-GCM 加密儲存；每日依你的時區於當地 04:00 自動生成新卡，並優先沿用全站已有的單字，不足才呼叫 LLM。
+- **按需配發新卡**：在首頁點選今日新字，依使用者時區取得當日卡組。系統優先配發共用詞庫，缺額才用後端管理的模型補充。模型暫時不可用時，仍可配發已有素材。
 - **繁體中文解釋**：翻譯與介面固定為繁體中文，要學的語言目前可選德文、英文、葡萄牙文（歐洲葡語），其餘語言在種子資料中預設停用。資料模型仍保留多母語翻譯，詳見 [`learning.md`](./.agents/guides/learning.md)。
 - **TTS 發音**：單字與例句的音檔以 Google Cloud Text-to-Speech 合成，存放在 Cloudflare R2。
 - **Google 登入**：前端走 Google Identity Services，後端驗 ID Token 後簽發 JWT（access + refresh rotation，refresh token 僅存於 httpOnly cookie）。
@@ -46,9 +46,10 @@ cp app/.env.example app/.env
 
 - `GOOGLE_CLIENT_ID`（Google Cloud Console → OAuth Client，類型 Web application），同一個值也要填進 `app/.env` 的 `VITE_GOOGLE_CLIENT_ID`
 - `JWT_ACCESS_SECRET`、`JWT_REFRESH_SECRET`（以 `openssl rand -base64 48` 產生）
-- `MASTER_KEY`（BYOK 加密主金鑰，以 `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` 產生）
 - `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`、`R2_PUBLIC_URL`（Cloudflare R2，存放 TTS 音檔；本機建議用獨立的 dev bucket，避免污染正式環境）
 - `GOOGLE_TTS_API_KEY`（Google Cloud Text-to-Speech，限制為該 API）
+
+Managed LLM 為選填設定。本機使用 `server/.env`，正式環境使用 Server 與 Worker 共用的 `deploy/app.env`。`LLM_PROVIDER`（`OPENAI`、`ANTHROPIC` 或 `GOOGLE`）、`LLM_MODEL`、`LLM_API_KEY` 及 `LLM_DAILY_REQUEST_LIMIT` 須一起填妥或全部留白。上限為由營運者設定的正整數，每 UTC 日共用一次計數窗口，每次上游嘗試都計入。四項全空白時仍可學習與重用已有素材。部署切換與 Redis 持久化限制見 [部署指南](./.agents/guides/deployment.md)。
 
 > ⚠️ Google OAuth 本機測試需先把 `http://localhost:5173` 加入 Google Cloud Console 的 **Authorized JavaScript Origins**。
 
@@ -85,7 +86,7 @@ pnpm dev:worker    # BullMQ worker（正式環境務必獨立程序）
 
 ## 🔒 安全設計
 
-Access Token 只存在記憶體、Refresh Token 僅存 httpOnly cookie，使用者的 LLM API Key 以 AES-256-GCM 加密儲存，所有路由皆以 Zod 驗證並由 Redis 後端做 Rate Limit。完整細節請見 [`security.md`](./.agents/guides/security.md)。
+Access Token 只存在記憶體、Refresh Token 僅存 httpOnly cookie，代管 LLM 金鑰由後端執行期環境注入，所有路由皆以 Zod 驗證並由 Redis 後端做 Rate Limit。完整細節請見 [`security.md`](./.agents/guides/security.md)。
 
 ---
 
@@ -125,11 +126,11 @@ Access Token 只存在記憶體、Refresh Token 僅存 httpOnly cookie，使用�
    curl https://anki-api.example.com/health
    ```
 
-`deploy/.env` 放 compose 內插用的 `POSTGRES_PASSWORD` 與 `TUNNEL_TOKEN`；`app.env` 放 `server` / `worker` 的執行期變數（含 R2 與 TTS），欄位請見 [`deploy/app.env.example`](./deploy/app.env.example)。`server` 啟動時會自動執行 `prisma migrate deploy` 與種子腳本（`Language` 表非空時略過）。前端與 API 位於同一個網站（`anki.example.com` 與 `anki-api.example.com`）底下，因此使用 `COOKIE_SAMESITE=lax`，`COOKIE_DOMAIN` 設為 API 主機名稱即可。
+`deploy/.env` 放 compose 內插用的 `POSTGRES_PASSWORD` 與 `TUNNEL_TOKEN`；`app.env` 放 `server` / `worker` 的執行期變數（含 R2 與 TTS），欄位請見 [`deploy/app.env.example`](./deploy/app.env.example)。`server` 啟動時會自動執行 `prisma migrate deploy` 與種子腳本（補齊缺少的內建語言，保留既有列）。前端與 API 位於同一個網站（`anki.example.com` 與 `anki-api.example.com`）底下，因此使用 `COOKIE_SAMESITE=lax`，`COOKIE_DOMAIN` 設為 API 主機名稱即可。
 
 ### 自動佈署（GitHub Actions）
 
-推到 `master` 且動到後端相關檔案時，[`deploy.yml`](./.github/workflows/deploy.yml) 會先呼叫 [`server-check.yml`](./.github/workflows/server-check.yml) 跑後端的型別檢查、lint、格式與測試（動到後端相關檔案的 PR 也會跑），全部通過才把 `server`、`worker` 映像 build 後推到 GHCR，再經 Cloudflare Tunnel SSH 進 VM 執行 `docker compose pull && up -d`，最後打 `/health` 確認。每次佈署前會先把 `deploy/compose.yml` 與 `deploy/backup.sh` 複製到 VM 的 `~/deploy/`（覆蓋原檔），所以兩者都以 repo 為準；`.env`、`app.env`、`backup.env` 不同步，維持只存在 VM。接著執行 `backup.sh` 備份資料庫，**備份失敗就停在這裡，不會換版本**（換版本時 `server` 會跑 migration，沒有備份就沒有回滾點）。VM 上不需要 clone 原始碼。
+推到 `master` 且動到後端相關檔案時，[`deploy.yml`](./.github/workflows/deploy.yml) 會先呼叫 [`server-check.yml`](./.github/workflows/server-check.yml) 跑後端的型別檢查、lint、格式與測試（動到後端相關檔案的 PR 也會跑），全部通過才把 `server`、`worker` 映像 build 後推到 GHCR，再經 Cloudflare Tunnel SSH 至 VM，停止應用程式寫入並備份。備份成功後，依映像 digest 先啟動 Server，確認 Migration 與就緒檢查通過才啟動 Worker。部署及維護窗口的區別見 [部署指南](./.agents/guides/deployment.md)。每次佈署會把 `deploy/compose.yml`、`deploy/backup.sh` 與 `deploy/rollout.sh` 複製到 VM 的暫存目錄，由 `rollout.sh` 取得鎖後覆蓋 `~/deploy/` 的前兩者，所以都以 repo 為準；`.env`、`app.env`、`backup.env` 不同步，維持只存在 VM。接著執行 `backup.sh` 備份資料庫，**備份失敗就停在這裡，不會換版本**（換版本時 `server` 會跑 migration，沒有備份就沒有回滾點）。VM 上不需要 clone 原始碼。部署用的內部就緒檢查不受 API 維護規則影響。
 
 前端另由 [`app-check.yml`](./.github/workflows/app-check.yml) 檢查（lint、格式、測試、型別與 build），在 PR 與推到 `master` 且動到前端相關檔案時執行。Cloudflare Pages 自行從 Git 建置，不會等它的結果，請在合併 PR 前確認為綠燈。
 
@@ -165,7 +166,7 @@ Pages 由 Cloudflare 自己從 Git 建置，不經 `deploy.yml`。[`pages.yml`](
 
 ### 備份與還原
 
-`deploy/backup.sh` 以 `pg_dump -Fc` 匯出並上傳到 R2。每次自動佈署前會先跑一次（見上方「自動佈署」），也建議用 cron 每天執行（VM 時區為 UTC）：
+`deploy/backup.sh` 以 `pg_dump -Fc` 匯出，確認非空且 `pg_restore --list` 可讀後上傳到 R2。每次匯出有獨立的暫存目錄及物件名稱。每次自動佈署前會先跑一次（見上方「自動佈署」），也建議用 cron 每天執行（VM 時區為 UTC）：
 
 ```
 0 19 * * * /home/ubuntu/deploy/backup.sh >> /home/ubuntu/deploy/backup.log 2>&1
@@ -179,7 +180,6 @@ docker compose exec -T postgres pg_restore -U anki -d anki_sprache --clean --if-
 
 ### 注意事項
 
-- `MASTER_KEY` 一旦更換，所有已儲存的使用者 LLM API Key 都會無法解密，搬遷時務必沿用原值。
 - Google TTS 的 API key 若有設定 IP 限制，需加入 VM 的 Static IP。
 - Postgres 18 的映像把資料放在 `/var/lib/postgresql/18/...`，所以 compose 的 volume 掛在 `/var/lib/postgresql`，而不是 `/var/lib/postgresql/data`。
 

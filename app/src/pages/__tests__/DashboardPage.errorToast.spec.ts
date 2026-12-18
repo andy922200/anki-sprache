@@ -17,8 +17,7 @@ type Failure = 429 | 500 | 'network'
 const POLL_INTERVAL_MS = 1500
 
 const responses: Record<string, unknown> = {
-  '/me/settings': { dailyNewCount: 5, maxDueCards: 50, preferredLlmProvider: 'OPENAI' },
-  '/me/llm-keys': [{ provider: 'OPENAI' }],
+  '/me/settings': { dailyNewCount: 5, maxDueCards: 50 },
   '/cards/due': [],
   '/cards/today': [],
   '/generate/today': { jobId: 'j', status: 'queued' },
@@ -61,7 +60,7 @@ let toast: ReturnType<typeof vi.fn<(kind: ToastKind, message: string) => void>>
 
 async function mountAndPress(button: string, breakAfterLoad: () => void) {
   const wrapper = mount(DashboardPage, {
-    global: { plugins: [i18n], stubs: { LlmSetupCard: true } },
+    global: { plugins: [i18n] },
   })
   await flushPromises()
   breakAfterLoad()

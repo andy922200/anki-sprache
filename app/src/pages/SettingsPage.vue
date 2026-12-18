@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppCard from '@/components/common/AppCard.vue'
 import AppButton from '@/components/common/AppButton.vue'
@@ -11,7 +10,7 @@ import { useCardsStore } from '@/stores/cards.store'
 import { useTimezoneOptions } from '@/composables/useTimezoneOptions'
 import * as usersApi from '@/api/users.api'
 import * as languagesApi from '@/api/languages.api'
-import type { LanguageDto, CEFR, LlmProvider, UserSettingsDto } from '@/types/domain'
+import type { LanguageDto, CEFR, UserSettingsDto } from '@/types/domain'
 
 const auth = useAuthStore()
 const settings = useSettingsStore()
@@ -30,24 +29,6 @@ const saving = ref(false)
 const { options: timezoneOptions } = useTimezoneOptions(() => auth.user?.timezone ?? '')
 
 const cefrOptions: CEFR[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2']
-const providerOptions: (LlmProvider | '')[] = ['', 'OPENAI', 'ANTHROPIC', 'GOOGLE']
-
-const defaultModelsByProvider: Record<LlmProvider, string> = {
-  OPENAI: 'gpt-4o-mini',
-  ANTHROPIC: 'claude-sonnet-4-6',
-  GOOGLE: 'gemini-2.5-flash',
-}
-
-const defaultModelForProvider = computed(() => {
-  const p = draft.value?.preferredLlmProvider
-  return p ? defaultModelsByProvider[p] : t('settings.providerDefault')
-})
-
-const modelPlaceholder = computed(() => {
-  const p = draft.value?.preferredLlmProvider
-  return p ? defaultModelsByProvider[p] : t('settings.pickProviderFirst')
-})
-
 function languageOptionLabel(l: LanguageDto): string {
   const localized = t(`languages.${l.code}`)
   const label = localized === l.nativeName ? localized : `${localized} - ${l.nativeName}`
@@ -97,8 +78,6 @@ async function save() {
         cefrLevel: draft.value.cefrLevel,
         dailyNewCount: draft.value.dailyNewCount,
         maxDueCards: draft.value.maxDueCards,
-        preferredLlmProvider: draft.value.preferredLlmProvider || null,
-        preferredLlmModel: draft.value.preferredLlmModel || null,
       })
       const reviewQueueStale =
         draft.value.targetLanguageCode !== prevTarget ||
@@ -196,41 +175,6 @@ async function save() {
           <span class="mt-1 block text-xs text-ink-muted">{{ t('settings.maxDueCardsHint') }}</span>
         </label>
       </div>
-    </AppCard>
-
-    <AppCard v-if="draft" class="mb-6">
-      <h2 class="mb-3 text-lg font-semibold">{{ t('settings.llm') }}</h2>
-      <div class="grid gap-4 md:grid-cols-2">
-        <label class="text-sm">
-          {{ t('settings.preferredProvider') }}
-          <select
-            v-model="draft.preferredLlmProvider"
-            class="mt-1 w-full rounded-md border border-border bg-surface-muted px-3 py-2 dark:bg-surface-dark-muted dark:border-border-dark"
-          >
-            <option v-for="p in providerOptions" :key="p || 'none'" :value="p || null">
-              {{ p ? t(`provider.${p}`) : t('common.none') }}
-            </option>
-          </select>
-        </label>
-        <label class="text-sm">
-          {{ t('settings.model', { optional: t('common.optional') }) }}
-          <input
-            v-model="draft.preferredLlmModel"
-            type="text"
-            :placeholder="modelPlaceholder"
-            class="mt-1 w-full rounded-md border border-border bg-surface-muted px-3 py-2 dark:bg-surface-dark-muted dark:border-border-dark"
-          />
-          <span class="mt-1 block text-xs text-ink-muted">
-            {{ t('settings.modelHint', { default: defaultModelForProvider }) }}
-          </span>
-        </label>
-      </div>
-      <p class="mt-3 text-sm text-ink-muted">
-        {{ t('settings.manageKeys') }}
-        <RouterLink class="text-brand-500 underline" to="/settings/api-keys">
-          {{ t('settings.apiKeysLink') }} </RouterLink>.
-        {{ t('settings.modelDocsHint') }}
-      </p>
     </AppCard>
 
     <div class="flex justify-end">

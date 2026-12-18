@@ -31,8 +31,6 @@ export interface UserSettingsDto {
   cefrLevel: CEFR
   dailyNewCount: number
   maxDueCards: number
-  preferredLlmProvider: LlmProvider | null
-  preferredLlmModel: string | null
   theme: ThemePref
   uiLanguage: UiLanguage
 }
@@ -69,12 +67,6 @@ export interface CardDto {
   state: CardStateDto | null
 }
 
-export interface MaskedKeyDto {
-  provider: LlmProvider
-  keyFingerprint: string
-  updatedAt: string
-}
-
 export interface ReviewLogEntry {
   id: string
   cardId: string
@@ -101,4 +93,13 @@ export interface GenerationStatusDto {
   topUpsLeft: number
   suggestHigherLevel: boolean
   targetLanguageEnabled: boolean
+  deckVersion?: string
+  job?: {
+    state: 'pending' | 'completed' | 'failed' | 'expired'
+    short?: boolean
+    retainedDeck?: boolean
+    unavailable?: boolean
+    cardIds?: string[]
+    rejectedLemmas?: string[]
+  }
 }

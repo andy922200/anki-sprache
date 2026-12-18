@@ -22,12 +22,12 @@ import prismaPlugin from '@/shared/plugins/prisma.plugin.js'
 import redisPlugin from '@/shared/plugins/redis.plugin.js'
 import bullmqPlugin from '@/shared/plugins/bullmq.plugin.js'
 import authPlugin from '@/shared/plugins/auth.plugin.js'
+import { closeManagedRequestLimit } from '@/shared/llm/managed-request-limit.js'
 import errorHandlerPlugin from '@/shared/plugins/errorHandler.js'
 
 import { authRoutes } from '@/modules/auth/auth.routes.js'
 import { usersRoutes } from '@/modules/users/users.routes.js'
 import { settingsRoutes } from '@/modules/settings/settings.routes.js'
-import { llmKeysRoutes } from '@/modules/llmKeys/llmKeys.routes.js'
 import { languagesRoutes } from '@/modules/languages/languages.routes.js'
 import { audioRoutes } from '@/modules/audio/audio.routes.js'
 import { cardsRoutes } from '@/modules/cards/cards.routes.js'
@@ -78,10 +78,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(prismaPlugin)
   await app.register(redisPlugin)
   await app.register(bullmqPlugin)
+  app.addHook('onClose', async () => closeManagedRequestLimit())
 
   // Global rate limit with Redis store. Run at preHandler so req.user (set by
-  // authenticate) and per-route decorators (e.g. llmRateKey) are already
-  // populated when keyGenerator executes.
+  // authenticate) is populated when keyGenerator executes.
   await app.register(rateLimit, {
     ...RATE_LIMITS.global,
     hook: 'preHandler',
@@ -121,7 +121,6 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(authRoutes, { prefix: '/auth' })
   await app.register(usersRoutes, { prefix: '/me' })
   await app.register(settingsRoutes, { prefix: '/me/settings' })
-  await app.register(llmKeysRoutes, { prefix: '/me/llm-keys' })
   await app.register(languagesRoutes, { prefix: '/languages' })
   await app.register(cardsRoutes, { prefix: '/cards' })
   await app.register(audioRoutes, { prefix: '/audio' })

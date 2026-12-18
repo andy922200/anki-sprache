@@ -46,21 +46,11 @@ export default fp(async (app) => {
         })
       }
       if (error instanceof LlmRequestError) {
-        // Only name / status / message: a provider SDK error can carry request details.
-        const cause = error.cause as
-          | { name?: string; status?: number; message?: string }
-          | undefined
-        req.log.warn(
-          {
-            code: error.message,
-            cause: cause && {
-              name: cause.name,
-              status: cause.status,
-              message: cause.message?.slice(0, 300),
-            },
-          },
-          'LLM request failed',
-        )
+        req.log.warn({ code: error.code, statusCode: error.statusCode }, 'LLM request failed')
+        return reply.status(error.statusCode).send({
+          error: 'LlmRequestError',
+          message: error.statusCode === 424 ? 'LLM_MATERIAL_UNAVAILABLE' : error.code,
+        })
       }
       return reply.status(anyErr.statusCode).send({
         error: anyErr.name || 'Error',

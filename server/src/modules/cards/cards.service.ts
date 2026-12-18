@@ -2,13 +2,13 @@ import type { Redis } from 'ioredis'
 import { EXAMPLES_PER_LEVEL_TARGET } from '@/config/limits.config.js'
 import type { CEFR, PrismaClient } from '@/generated/prisma/client.js'
 import { invalidateDueCards } from '@/shared/cache/dueCards.js'
-import { pruneExamples } from '@/shared/audio/pruneExamples.js'
 import { isOffNativeWriting } from '@/shared/languages/nativeWriting.js'
 import { isOffVariety } from '@/shared/languages/varieties.js'
-import { LlmRequestError, toLlmRequestError } from '@/shared/llm/errors.js'
+import { LlmRequestError, type LlmUsage } from '@/shared/llm/errors.js'
 import { acquireLock } from '@/shared/lock/redisLock.js'
 import { extractJson } from '@/shared/llm/json.js'
-import { getAdapterForUser } from '@/shared/llm/llmClient.js'
+import type { LlmAdapter } from '@/shared/llm/llmClient.js'
+import { getManagedLlmAdapter } from '@/shared/llm/managed-llm.js'
 import {
   buildCardAdjustmentPrompt,
   CARD_ADJUSTMENT_JSON_SCHEMA,
@@ -33,7 +33,7 @@ interface CardGaps {
 }
 
 async function loadGaps(
-  prisma: PrismaClient,
+  prisma: Pick<PrismaClient, 'vocabularyCard'>,
   cardId: string,
   cefrLevel: CEFR,
   native: string,
@@ -74,8 +74,7 @@ const isComplete = (g: CardGaps) =>
 
 /**
  * Fills whatever the requester's (CEFR level, native language) view of a card is
- * missing, using the requester's own LLM key. Examples are shared by all users, so
- * a given (card, level) is generated at most once.
+ * missing. Complete shared material remains accessible to authenticated readers.
  */
 export async function ensureCardExamples(
   prisma: PrismaClient,
@@ -91,14 +90,11 @@ export async function ensureCardExamples(
 
   if (isComplete(await loadGaps(prisma, cardId, cefrLevel, native))) return
 
-  if (!settings.preferredLlmProvider) throw new LlmRequestError(400, 'LLM_PROVIDER_NOT_SET')
-  const key = await prisma.llmApiKey.findUnique({
-    where: { userId_provider: { userId, provider: settings.preferredLlmProvider } },
+  const ownership = await prisma.userCardState.findUnique({
+    where: { userId_cardId: { userId, cardId } },
     select: { id: true },
   })
-  if (!key) {
-    throw new LlmRequestError(400, `LLM_API_KEY_MISSING:${settings.preferredLlmProvider}`)
-  }
+  if (!ownership) throw new LlmRequestError(403, 'EXAMPLES_ACCESS_DENIED')
 
   const lockKey = `lock:ensure-examples:${cardId}:${cefrLevel}:${native}`
   const lock = await acquireLock(redis, lockKey, LOCK_TTL_SECONDS)
@@ -116,33 +112,29 @@ export async function ensureCardExamples(
     const gaps = await loadGaps(prisma, cardId, cefrLevel, native)
     if (isComplete(gaps)) return
 
-    const adapter = await getAdapterForUser(
-      prisma,
-      userId,
-      settings.preferredLlmProvider,
-      settings.preferredLlmModel,
-    )
+    const adapter = getManagedLlmAdapter()
     const prompt = buildCardAdjustmentPrompt({
       targetLanguageCode: settings.targetLanguageCode,
       targetLanguageName: settings.targetLanguage.name,
       nativeLanguageName: settings.nativeLanguage.name,
       cefr: cefrLevel,
-      lemma: gaps.lemma,
+      lemma: gaps.lemma.slice(0, 60),
       partOfSpeech: gaps.partOfSpeech,
-      meaningAnchor: gaps.meaningAnchor,
+      meaningAnchor: gaps.meaningAnchor?.slice(0, 300) ?? null,
       needCardTranslation: gaps.needCardTranslation,
       needNewExamples: gaps.needNewExamples
-        ? { count: EXAMPLES_PER_LEVEL_TARGET, referenceSentence: gaps.referenceSentence }
+        ? {
+            count: EXAMPLES_PER_LEVEL_TARGET,
+            referenceSentence: gaps.referenceSentence?.slice(0, 300) ?? null,
+          }
         : null,
-      existingExamplesNeedingTranslation: gaps.existingNeedTranslation.map((e) => e.text),
+      existingExamplesNeedingTranslation: gaps.existingNeedTranslation
+        .slice(0, 3)
+        .map((e) => e.text.slice(0, 300)),
     })
 
     const startedAt = Date.now()
-    const logUsage = (data: {
-      promptTokens?: number
-      completionTokens?: number
-      errorCode?: string
-    }) =>
+    const logUsage = (data: LlmUsage & { errorCode?: string }) =>
       prisma.llmUsageLog.create({
         data: {
           userId,
@@ -155,7 +147,7 @@ export async function ensureCardExamples(
         },
       })
 
-    let res: Awaited<ReturnType<typeof adapter.complete>>
+    let res: Awaited<ReturnType<LlmAdapter['complete']>>
     try {
       res = await adapter.complete({
         ...prompt,
@@ -164,9 +156,10 @@ export async function ensureCardExamples(
         jsonSchema: CARD_ADJUSTMENT_JSON_SCHEMA,
       })
     } catch (err) {
-      const llmErr = toLlmRequestError(err)
-      await logUsage({ errorCode: llmErr.message })
-      throw llmErr
+      if (!(err instanceof LlmRequestError)) throw err
+      if (!err.code.startsWith('MANAGED_LLM_'))
+        await logUsage({ ...err.usage, errorCode: err.code })
+      throw err
     }
 
     // Even a reply that cannot be used was generated, and billed, by the provider.
@@ -174,14 +167,17 @@ export async function ensureCardExamples(
     let data: CardAdjustmentResponse
     try {
       const parsed = cardAdjustmentResponseSchema.safeParse(extractJson(res.content))
-      if (!parsed.success) throw new Error('invalid shape')
+      if (!parsed.success) throw new SyntaxError('Invalid response shape')
       data = parsed.data
-    } catch {
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) throw err
       await logUsage({ ...tokens, errorCode: 'LLM_INVALID_RESPONSE' })
       throw new LlmRequestError(424, 'LLM_INVALID_RESPONSE')
     }
 
-    const byText = new Map(gaps.existingNeedTranslation.map((e) => [e.text, e.id]))
+    const byText = new Map(
+      gaps.existingNeedTranslation.slice(0, 3).map((e) => [e.text.slice(0, 300), e.id]),
+    )
     const inNativeWriting = (translation: string) => !isOffNativeWriting(native, translation)
     const cardTx =
       gaps.needCardTranslation && data.cardTranslation && inNativeWriting(data.cardTranslation)
@@ -200,48 +196,48 @@ export async function ensureCardExamples(
       (row) => byText.has(row.text) && inNativeWriting(row.translation),
     )
 
-    const missedRequiredField =
-      (gaps.needNewExamples && newExamples.length === 0) ||
-      (gaps.needCardTranslation && !cardTx) ||
-      (gaps.existingNeedTranslation.length > 0 && existingTranslations.length === 0)
-    if (missedRequiredField) {
+    if (!cardTx && !newExamples.length && !existingTranslations.length) {
       await logUsage({ ...tokens, errorCode: 'LLM_INVALID_RESPONSE' })
       throw new LlmRequestError(424, 'LLM_INVALID_RESPONSE')
     }
 
-    await prisma.$transaction(async (tx) => {
-      if (cardTx) {
-        await tx.cardTranslation.upsert({
-          where: { cardId_nativeLanguageCode: { cardId, nativeLanguageCode: native } },
-          create: { cardId, nativeLanguageCode: native, translation: cardTx },
-          update: { translation: cardTx },
-        })
-      }
-      for (const [idx, sentence] of newExamples.entries()) {
-        await tx.exampleSentence.create({
-          data: {
-            cardId,
-            text: sentence.text,
-            orderIndex: idx,
-            cefrLevel,
-            translations: {
-              create: [{ nativeLanguageCode: native, translation: sentence.translation }],
-            },
-          },
-        })
-      }
-      for (const row of existingTranslations) {
-        const exampleId = byText.get(row.text)!
-        await tx.exampleSentenceTranslation.upsert({
-          where: { exampleId_nativeLanguageCode: { exampleId, nativeLanguageCode: native } },
-          create: { exampleId, nativeLanguageCode: native, translation: row.translation },
-          update: { translation: row.translation },
-        })
-      }
-    })
-    if (newExamples.length > 0) await pruneExamples(prisma, cardId, cefrLevel)
-
+    // Usage is known independently of whether the material can be persisted.
     await logUsage(tokens)
+    await prisma.$transaction(
+      async (tx) => {
+        const current = await loadGaps(tx, cardId, cefrLevel, native)
+        if (cardTx && current.needCardTranslation) {
+          await tx.cardTranslation.upsert({
+            where: { cardId_nativeLanguageCode: { cardId, nativeLanguageCode: native } },
+            create: { cardId, nativeLanguageCode: native, translation: cardTx },
+            update: {},
+          })
+        }
+        for (const [idx, sentence] of (current.needNewExamples ? newExamples : []).entries()) {
+          await tx.exampleSentence.create({
+            data: {
+              cardId,
+              text: sentence.text,
+              orderIndex: idx,
+              cefrLevel,
+              translations: {
+                create: [{ nativeLanguageCode: native, translation: sentence.translation }],
+              },
+            },
+          })
+        }
+        for (const row of existingTranslations) {
+          const exampleId = byText.get(row.text)!
+          if (!current.existingNeedTranslation.some((example) => example.id === exampleId)) continue
+          await tx.exampleSentenceTranslation.upsert({
+            where: { exampleId_nativeLanguageCode: { exampleId, nativeLanguageCode: native } },
+            create: { exampleId, nativeLanguageCode: native, translation: row.translation },
+            update: {},
+          })
+        }
+      },
+      { isolationLevel: 'Serializable' },
+    )
 
     await invalidateDueCards(redis, userId)
   } finally {

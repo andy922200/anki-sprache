@@ -1,108 +1,210 @@
+import { randomUUID } from 'node:crypto'
+import type { FastifyReply } from 'fastify'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
-import type { FastifyReply, FastifyRequest } from 'fastify'
-import type { Queue } from 'bullmq'
 import { z } from 'zod'
-import { QUEUE_NAMES } from '@/shared/plugins/bullmq.plugin.js'
 import {
   MAX_DAILY_NEW_COUNT,
   MAX_DAILY_TOP_UPS,
   SHORT_STREAK_HINT_THRESHOLD,
 } from '@/config/limits.config.js'
 import { LLM_QUOTAS } from '@/config/rate-limit.config.js'
-import { spendQuota, type QuotaLimit } from '@/shared/quota/quota.js'
+import { acquireLock } from '@/shared/lock/redisLock.js'
+import { safeLlmErrorCode } from '@/shared/llm/errors.js'
+import { refundQuota, spendQuota } from '@/shared/quota/quota.js'
 import { llmProviderSchema } from '@/shared/schemas/enums.js'
 import { generationDateFor, localDateFor } from '@/shared/time/localDay.js'
+import {
+  GENERATION_ACTIONS,
+  type GenerationAction,
+  type GenerationJobData,
+  deckVersion,
+} from './generation.jobs.js'
 import { noNewWordsKey, shortStreakKey } from './generation.service.js'
 
-/**
- * True if the user has a user-generation job currently queued, active, or
- * sitting in a retry backoff window. Used by the status endpoint to avoid
- * reporting a failed LLM call while BullMQ may still succeed on retry.
- *
- * Pass `mode` to restrict to a specific job mode (e.g. `ADDITIONAL`).
- * Omit it to match any daily/additional job for the user.
- */
-async function isUserGenerationJobInFlight(
-  queue: Queue,
-  userId: string,
-  mode?: 'DAILY' | 'ADDITIONAL',
-): Promise<boolean> {
-  const jobs = await queue.getJobs(['active', 'waiting', 'delayed', 'prioritized'], 0, 50, false)
-  return jobs.some((j) => {
-    const data = j.data as { userId?: string; mode?: string } | undefined
-    if (data?.userId !== userId) return false
-    if (!mode) return true
-    // Daily jobs have no explicit mode field; treat undefined as 'DAILY'.
-    return (data?.mode ?? 'DAILY') === mode
-  })
-}
-
-/** Outlives the local day it counts, whatever the user's timezone. */
 const TOP_UP_COUNT_TTL_SECONDS = 2 * 24 * 60 * 60
+const queuedSchema = z.object({ jobId: z.string(), status: z.literal('queued') })
+const versionSchema = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/)
+  .optional()
+const topUpsKey = (userId: string, day: string) => `gen:top-ups:${userId}:${day}`
+const lemmasSchema = z.array(z.string().min(1).max(60)).max(8)
 
 export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
-  app.decorateRequest('llmRateKey', '')
   app.addHook('onRequest', app.authenticate)
 
-  const topUpsKey = (userId: string, day: string) => `gen:top-ups:${userId}:${day}`
-  const topUpsLeft = async (userId: string, day: string) =>
-    Math.max(0, MAX_DAILY_TOP_UPS - Number((await app.redis.get(topUpsKey(userId, day))) ?? 0))
-
-  /** The user's current local day: `day` for Redis keys, `generationDate` for the DB and jobs. */
-  const todayFor = async (userId: string) => {
+  async function loadDeck(userId: string) {
+    const settings = await app.prisma.userSettings.findUniqueOrThrow({
+      where: { userId },
+      include: { targetLanguage: { select: { enabled: true } } },
+    })
     const { timezone } = await app.prisma.user.findUniqueOrThrow({
       where: { id: userId },
       select: { timezone: true },
     })
     const now = new Date()
-    return { day: localDateFor(timezone, now), generationDate: generationDateFor(timezone, now) }
-  }
-
-  // Scope LLM-facing rate limit buckets by the user's currently selected
-  // provider+model so switching model gives the user a fresh bucket.
-  const attachLlmRateKey = async (req: FastifyRequest) => {
-    const s = await app.prisma.userSettings.findUnique({
-      where: { userId: req.user!.userId },
-      select: { preferredLlmProvider: true, preferredLlmModel: true },
+    const generationDate = generationDateFor(timezone, now)
+    const log = await app.prisma.dailyGenerationLog.findUnique({
+      where: {
+        userId_generationDate_languageCode: {
+          userId,
+          generationDate,
+          languageCode: settings.targetLanguageCode,
+        },
+      },
     })
-    req.llmRateKey = `${s?.preferredLlmProvider ?? 'NONE'}:${s?.preferredLlmModel ?? 'default'}`
+    return { settings, generationDate, day: localDateFor(timezone, now), log }
   }
 
-  /**
-   * Spends one unit of a per-user, per-model quota, refusing with 429 and `Retry-After` when it
-   * is gone. Called right before queueing, so requests refused earlier don't use it up.
-   */
-  const spendLlmQuota = async (
-    req: FastifyRequest,
-    reply: FastifyReply,
-    name: string,
-    limit: QuotaLimit,
-  ) => {
-    const result = await spendQuota(
-      app.redis,
-      `quota:${name}:${req.user!.userId}:${req.llmRateKey}`,
-      limit,
-    )
-    if (result.allowed) return
-    reply.header('retry-after', String(result.retryAfterSeconds))
-    throw app.httpErrors.tooManyRequests(
-      `Rate limit exceeded, retry in ${result.retryAfterSeconds}s`,
-    )
+  async function enqueue(options: {
+    userId: string
+    action: GenerationAction
+    count?: number
+    expectedVersion?: string
+    reply: FastifyReply
+  }) {
+    const { userId, action, count, expectedVersion, reply } = options
+    const lockKey = `lock:generation-enqueue:${userId}`
+    let lock = await acquireLock(app.redis, lockKey, 30)
+    for (let retry = 0; !lock && retry < 5; retry++) {
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      lock = await acquireLock(app.redis, lockKey, 30)
+    }
+    if (!lock) throw app.httpErrors.conflict('GENERATION_IN_PROGRESS')
+    const reservations: { key: string; expiresAt: number; reservationId: string }[] = []
+    let possiblyQueued = false
+    try {
+      const { settings, generationDate, day, log } = await loadDeck(userId)
+      if (action === 'daily' && log?.cardIds.length) {
+        reply.code(200)
+        return {
+          jobId: null,
+          status: 'already-done' as const,
+          cardIds: log.cardIds,
+          provider: log.provider,
+        }
+      }
+      if (!settings.targetLanguage.enabled)
+        throw app.httpErrors.badRequest('TARGET_LANGUAGE_DISABLED')
+
+      const queue = app.queues.userGeneration
+      const dedupId = `generation:${userId}:${action}`
+      const inFlight = await Promise.all(
+        GENERATION_ACTIONS.map((kind) =>
+          queue.getDeduplicationJobId(`generation:${userId}:${kind}`),
+        ),
+      )
+      const sameId = inFlight[GENERATION_ACTIONS.indexOf(action)]
+      if (sameId) {
+        const sameJob = await queue.getJob(sameId)
+        if (
+          sameJob?.data.generationDate === generationDate.toISOString() &&
+          sameJob.data.context?.languageCode === settings.targetLanguageCode &&
+          sameJob.data.count === count &&
+          (!expectedVersion || expectedVersion === deckVersion(sameJob.data.context.baseDeck))
+        ) {
+          reply.code(202)
+          return { jobId: sameId, status: 'queued' as const }
+        }
+        throw app.httpErrors.conflict('GENERATION_IN_PROGRESS')
+      }
+      if (inFlight.some(Boolean)) throw app.httpErrors.conflict('GENERATION_IN_PROGRESS')
+      if (expectedVersion && expectedVersion !== deckVersion(log)) {
+        throw app.httpErrors.conflict('GENERATION_CONTEXT_CHANGED')
+      }
+
+      const additional = action === 'additional' || action === 'shortfall'
+      if (additional && !log?.cardIds.length) throw app.httpErrors.badRequest('NO_DAILY_DECK')
+      if (action === 'shortfall') {
+        const key = topUpsKey(userId, day)
+        const topUp = await spendQuota(app.redis, key, {
+          max: MAX_DAILY_TOP_UPS,
+          windowSeconds: TOP_UP_COUNT_TTL_SECONDS,
+        })
+        if (!topUp.allowed) throw app.httpErrors.conflict('TOP_UP_LIMIT')
+        reservations.push({ key, ...topUp })
+      }
+
+      const quotaKey = `quota:${additional ? 'generate-more' : 'generate-today'}:${userId}`
+      const taken = await spendQuota(
+        app.redis,
+        quotaKey,
+        additional ? LLM_QUOTAS.generateMore : LLM_QUOTAS.generateToday,
+      )
+      if (!taken.allowed) {
+        reply.header('retry-after', String(taken.retryAfterSeconds))
+        throw app.httpErrors.tooManyRequests(
+          `Rate limit exceeded, retry in ${taken.retryAfterSeconds}s`,
+        )
+      }
+      reservations.push({ key: quotaKey, ...taken })
+      await app.redis.del(noNewWordsKey(userId))
+      const jobId = randomUUID()
+      const data: GenerationJobData = {
+        userId,
+        generationDate: generationDate.toISOString(),
+        mode: additional ? 'ADDITIONAL' : 'DAILY',
+        count,
+        replace: action === 'force',
+        fillShortfall: action === 'shortfall',
+        context: {
+          languageCode: settings.targetLanguageCode,
+          cefrLevel: settings.cefrLevel,
+          nativeLanguageCode: settings.nativeLanguageCode,
+          baseDeck: log ? { id: log.id, cardIds: log.cardIds } : null,
+          resultLogId: `gen-${jobId}`,
+        },
+      }
+      possiblyQueued = true
+      try {
+        const job = await queue.add(additional ? 'generateMoreForUser' : 'generateForUser', data, {
+          jobId,
+          deduplication: { id: dedupId },
+        })
+        if (job.id !== jobId) possiblyQueued = false
+        reply.code(202)
+        return { jobId: job.id!, status: 'queued' as const }
+      } catch (err) {
+        // These Redis replies reject the write itself. A transport error can arrive after commit.
+        possiblyQueued = !(
+          err instanceof Error &&
+          err.name === 'ReplyError' &&
+          /^(OOM |READONLY )/.test(err.message)
+        )
+        if (possiblyQueued) {
+          const confirmed = await queue.getJob(jobId).catch(() => undefined)
+          if (confirmed) {
+            reply.code(202)
+            return { jobId, status: 'queued' as const }
+          }
+        }
+        throw app.httpErrors.serviceUnavailable('GENERATION_QUEUE_UNAVAILABLE')
+      }
+    } finally {
+      if (!possiblyQueued) {
+        for (const reservation of reservations) {
+          await refundQuota(app.redis, reservation.key, reservation).catch(() => {
+            app.log.warn('Could not return a generation quota reservation')
+          })
+        }
+      }
+      await lock.release()
+    }
   }
 
   app.post(
     '/today',
     {
-      preHandler: attachLlmRateKey,
       schema: {
         querystring: z.object({
           force: z
             .string()
             .optional()
-            .transform((v) => v === 'true'),
+            .transform((value) => value === 'true'),
+          deckVersion: versionSchema,
         }),
         response: {
-          202: z.object({ jobId: z.string(), status: z.literal('queued') }),
+          202: queuedSchema,
           200: z.object({
             jobId: z.null(),
             status: z.literal('already-done'),
@@ -112,74 +214,20 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
         },
       },
     },
-    async (req, reply) => {
-      const userId = req.user!.userId
-      const force = req.query.force === true
-      const { generationDate } = await todayFor(userId)
-
-      const settings = await app.prisma.userSettings.findUniqueOrThrow({
-        where: { userId },
-        include: { targetLanguage: { select: { enabled: true } } },
-      })
-      const existing = await app.prisma.dailyGenerationLog.findUnique({
-        where: {
-          userId_generationDate_languageCode: {
-            userId,
-            generationDate,
-            languageCode: settings.targetLanguageCode,
-          },
-        },
-      })
-      if (existing && !force) {
-        reply.code(200)
-        return {
-          jobId: null as null,
-          status: 'already-done' as const,
-          cardIds: existing.cardIds,
-          provider: existing.provider,
-        }
-      }
-
-      // Preflight: we can only generate if user has a preferred LLM provider
-      // AND has uploaded an API key for that provider. Surface the reason
-      // synchronously so the UI can guide the user.
-      if (!settings.targetLanguage.enabled) {
-        throw app.httpErrors.badRequest('TARGET_LANGUAGE_DISABLED')
-      }
-      if (!settings.preferredLlmProvider) {
-        throw app.httpErrors.badRequest('LLM_PROVIDER_NOT_SET')
-      }
-      const key = await app.prisma.llmApiKey.findUnique({
-        where: {
-          userId_provider: { userId, provider: settings.preferredLlmProvider },
-        },
-      })
-      if (!key) {
-        throw app.httpErrors.badRequest(`LLM_API_KEY_MISSING:${settings.preferredLlmProvider}`)
-      }
-
-      // No deterministic jobId — BullMQ treats existing jobIds as no-op,
-      // which would silently swallow retries after a previous failure.
-      // Idempotency is enforced in generation.service.ts via the
-      // DailyGenerationLog unique constraint + Redis lock.
-      // A forced regenerate leaves today's deck alone here: the worker swaps it for the new one
-      // only after that one exists, so a failed run never leaves the user without a deck.
-      await spendLlmQuota(req, reply, 'generate-today', LLM_QUOTAS.generateToday)
-      await app.redis.del(noNewWordsKey(userId))
-      const job = await app.queues.userGeneration.add('generateForUser', {
-        userId,
-        generationDate: generationDate.toISOString(),
-        replace: force,
-      })
-      reply.code(202)
-      return { jobId: job.id!, status: 'queued' as const }
-    },
+    async (req, reply) =>
+      enqueue({
+        userId: req.user!.userId,
+        action: req.query.force ? 'force' : 'daily',
+        expectedVersion: req.query.deckVersion,
+        reply,
+      }),
   )
 
   app.get(
     '/status',
     {
       schema: {
+        querystring: z.object({ jobId: z.string().min(1).max(128).optional() }),
         response: {
           200: z.object({
             done: z.boolean(),
@@ -189,183 +237,118 @@ export const generationRoutes: FastifyPluginAsyncZod = async (app) => {
             topUpsLeft: z.number().int(),
             suggestHigherLevel: z.boolean(),
             targetLanguageEnabled: z.boolean(),
+            deckVersion: z.string(),
+            job: z
+              .object({
+                state: z.enum(['pending', 'completed', 'failed', 'expired']),
+                short: z.boolean().optional(),
+                retainedDeck: z.boolean().optional(),
+                unavailable: z.boolean().optional(),
+                cardIds: z.array(z.string()).optional(),
+                rejectedLemmas: lemmasSchema.optional(),
+              })
+              .optional(),
           }),
         },
       },
     },
     async (req) => {
       const userId = req.user!.userId
-      const settings = await app.prisma.userSettings.findUniqueOrThrow({
-        where: { userId },
-        include: { targetLanguage: { select: { enabled: true } } },
-      })
-      const { day, generationDate } = await todayFor(userId)
-      const topUps = await topUpsLeft(userId, day)
+      const { settings, day, log } = await loadDeck(userId)
+      const topUps = Number((await app.redis.get(topUpsKey(userId, day))) ?? 0)
       const streak = Number((await app.redis.get(shortStreakKey(userId))) ?? 0)
-      const suggestHigherLevel = streak >= SHORT_STREAK_HINT_THRESHOLD
-      const targetLanguageEnabled = settings.targetLanguage.enabled
-      const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000)
-
-      const log = await app.prisma.dailyGenerationLog.findUnique({
+      const response = {
+        done: !!log?.cardIds.length,
+        cardIds: log?.cardIds ?? [],
+        provider: log?.provider ?? null,
+        lastError: null as string | null,
+        topUpsLeft: Math.max(0, MAX_DAILY_TOP_UPS - Math.max(0, topUps)),
+        suggestHigherLevel: streak >= SHORT_STREAK_HINT_THRESHOLD,
+        targetLanguageEnabled: settings.targetLanguage.enabled,
+        deckVersion: deckVersion(log),
+      }
+      const stored = req.query.jobId
+        ? await app.queues.userGeneration.getJob(req.query.jobId)
+        : undefined
+      if (req.query.jobId && !stored) return { ...response, job: { state: 'expired' as const } }
+      if (stored) {
+        if (stored.data.userId !== userId || stored.data.automatic === true)
+          throw app.httpErrors.notFound('Generation job not found')
+        const state = await stored.getState()
+        if (state === 'completed') {
+          const result = stored.returnvalue
+          const rejected = lemmasSchema.safeParse(result?.rejectedLemmas)
+          return {
+            ...response,
+            job: {
+              state,
+              short: result?.short === true,
+              retainedDeck: result?.retainedDeck === true,
+              unavailable: result?.unavailable === true,
+              cardIds: Array.isArray(result?.cardIds) ? result.cardIds : [],
+              rejectedLemmas: rejected.success ? rejected.data : undefined,
+            },
+          }
+        }
+        if (state !== 'failed') return { ...response, job: { state: 'pending' as const } }
+        const reason = stored.failedReason
+        if (reason === 'NO_NEW_WORDS') {
+          const cached = await app.redis.get(noNewWordsKey(userId))
+          let words: string[] = []
+          if (cached) {
+            try {
+              const parsed = lemmasSchema.safeParse(JSON.parse(cached))
+              if (parsed.success) words = parsed.data
+            } catch {
+              // The cache can contain a payload from an older worker.
+            }
+          }
+          return { ...response, lastError: 'NO_NEW_WORDS', job: { state, rejectedLemmas: words } }
+        }
+        return {
+          ...response,
+          lastError: reason === 'GENERATION_CONTEXT_CHANGED' ? reason : 'LLM_MATERIAL_UNAVAILABLE',
+          job: { state },
+        }
+      }
+      const failure = await app.prisma.llmUsageLog.findFirst({
         where: {
-          userId_generationDate_languageCode: {
-            userId,
-            generationDate,
-            languageCode: settings.targetLanguageCode,
-          },
+          userId,
+          purpose: 'DAILY_GEN',
+          success: false,
+          createdAt: { gte: new Date(Date.now() - 60 * 60 * 1000) },
         },
+        orderBy: { createdAt: 'desc' },
+        select: { errorCode: true },
       })
-
-      const noNewWords = await app.redis.get(noNewWordsKey(userId))
-      const noNewWordsError = noNewWords
-        ? `NO_NEW_WORDS:${(JSON.parse(noNewWords) as string[]).join(',')}`
-        : null
-
-      // The most recent failed LLM call, so the UI can show the real error instead of spinning.
-      const recentFailure = async () =>
-        (
-          await app.prisma.llmUsageLog.findFirst({
-            where: { userId, purpose: 'DAILY_GEN', success: false, createdAt: { gte: oneHourAgo } },
-            orderBy: { createdAt: 'desc' },
-          })
-        )?.errorCode ?? null
-
-      if (log) {
-        // A regenerate keeps the old deck on record until the new one is ready, so a deck being
-        // here does not mean the latest run worked: once no job is left to retry, say why it failed.
-        const stillRunning = await isUserGenerationJobInFlight(app.queues.userGeneration, userId)
-        return {
-          done: true,
-          cardIds: log.cardIds,
-          provider: log.provider,
-          lastError: noNewWordsError ?? (stillRunning ? null : await recentFailure()),
-          topUpsLeft: topUps,
-          suggestHigherLevel,
-          targetLanguageEnabled,
-        }
-      }
-
-      // If there's still a daily/additional job in flight (active,
-      // delayed/retrying, or waiting) for this user, don't surface transient
-      // LLM errors — BullMQ may still succeed on a subsequent attempt.
-      const dailyInFlight = await isUserGenerationJobInFlight(app.queues.userGeneration, userId)
-      if (dailyInFlight) {
-        return {
-          done: false,
-          cardIds: [],
-          provider: null,
-          lastError: null,
-          topUpsLeft: topUps,
-          suggestHigherLevel,
-          targetLanguageEnabled,
-        }
-      }
-
-      if (noNewWordsError) {
-        return {
-          done: false,
-          cardIds: [],
-          provider: null,
-          lastError: noNewWordsError,
-          topUpsLeft: topUps,
-          suggestHigherLevel,
-          targetLanguageEnabled,
-        }
-      }
-
-      // Not yet done AND no job in flight — surface the most recent failed
-      // LLM call so the UI can show the real error instead of silently
-      // spinning forever.
-      return {
-        done: false,
-        cardIds: [],
-        provider: null,
-        lastError: await recentFailure(),
-        topUpsLeft: topUps,
-        suggestHigherLevel,
-        targetLanguageEnabled,
-      }
+      // A legacy row can contain arbitrary SDK text. No provider-account state is public.
+      if (safeLlmErrorCode(failure?.errorCode)) response.lastError = 'LLM_MATERIAL_UNAVAILABLE'
+      return response
     },
   )
 
   app.post(
     '/more',
     {
-      preHandler: attachLlmRateKey,
       schema: {
         body: z.object({
           count: z.number().int().min(1).max(MAX_DAILY_NEW_COUNT).default(5),
           fillShortfall: z.boolean().default(false),
+          deckVersion: versionSchema,
         }),
-        response: { 202: z.object({ jobId: z.string(), status: z.literal('queued') }) },
+        response: { 202: queuedSchema },
       },
     },
     async (req, reply) => {
-      const userId = req.user!.userId
-      const settings = await app.prisma.userSettings.findUniqueOrThrow({
-        where: { userId },
-        include: { targetLanguage: { select: { enabled: true } } },
+      const result = await enqueue({
+        userId: req.user!.userId,
+        action: req.body.fillShortfall ? 'shortfall' : 'additional',
+        count: req.body.count,
+        expectedVersion: req.body.deckVersion,
+        reply,
       })
-      if (!settings.targetLanguage.enabled) {
-        throw app.httpErrors.badRequest('TARGET_LANGUAGE_DISABLED')
-      }
-      if (!settings.preferredLlmProvider) {
-        throw app.httpErrors.badRequest('LLM_PROVIDER_NOT_SET')
-      }
-      const key = await app.prisma.llmApiKey.findUnique({
-        where: { userId_provider: { userId, provider: settings.preferredLlmProvider } },
-      })
-      if (!key) {
-        throw app.httpErrors.badRequest(`LLM_API_KEY_MISSING:${settings.preferredLlmProvider}`)
-      }
-
-      // Must have a daily deck already so we know what to extend
-      const { day, generationDate } = await todayFor(userId)
-      const existing = await app.prisma.dailyGenerationLog.findUnique({
-        where: {
-          userId_generationDate_languageCode: {
-            userId,
-            generationDate,
-            languageCode: settings.targetLanguageCode,
-          },
-        },
-      })
-      if (!existing) {
-        throw app.httpErrors.badRequest('NO_DAILY_DECK')
-      }
-
-      // The top-up is taken before anything else happens, so requests arriving together cannot
-      // all find the last one free; it is handed back if nothing gets queued after all.
-      const topUp = req.body.fillShortfall ? topUpsKey(userId, day) : null
-      if (topUp) {
-        const taken = await spendQuota(app.redis, topUp, {
-          max: MAX_DAILY_TOP_UPS,
-          windowSeconds: TOP_UP_COUNT_TTL_SECONDS,
-        })
-        if (!taken.allowed) {
-          await app.redis.decr(topUp)
-          throw app.httpErrors.conflict('TOP_UP_LIMIT')
-        }
-      }
-
-      try {
-        await spendLlmQuota(req, reply, 'generate-more', LLM_QUOTAS.generateMore)
-        await app.redis.del(noNewWordsKey(userId))
-        const job = await app.queues.userGeneration.add('generateMoreForUser', {
-          userId,
-          generationDate: generationDate.toISOString(),
-          mode: 'ADDITIONAL',
-          count: req.body.count,
-        })
-        reply.code(202)
-        return { jobId: job.id!, status: 'queued' as const }
-      } catch (err) {
-        if (topUp) await app.redis.decr(topUp)
-        throw err
-      }
+      if (result.status !== 'queued') throw app.httpErrors.conflict('GENERATION_CONTEXT_CHANGED')
+      return result
     },
   )
-
-  // mark unused import as referenced to silence linters if any
-  void QUEUE_NAMES
 }

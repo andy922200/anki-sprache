@@ -7,6 +7,10 @@ on:
       - server/**
       - Dockerfile.server
       - Dockerfile.worker
+      - deploy/backup.sh
+      - deploy/compose.yml
+      - deploy/rollout.sh
+      - .github/workflows/deploy.yml
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml

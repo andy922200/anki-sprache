@@ -14,11 +14,14 @@ export AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
 export AWS_DEFAULT_REGION=auto
 
 ts=$(date -u +%Y%m%dT%H%M%SZ)
-file="/tmp/anki-${ts}.dump"
-trap 'rm -f "$file"' EXIT
+directory=$(mktemp -d "/tmp/anki-${ts}.XXXXXXXX")
+object="${directory##*/}.dump"
+file="$directory/$object"
+trap 'rm -f "$file"; rmdir "$directory"' EXIT
 
 docker compose exec -T postgres pg_dump -U anki -d anki_sprache -Fc > "$file"
 [ -s "$file" ] || { echo "backup failed: dump is empty" >&2; exit 1; }
+docker compose exec -T postgres pg_restore --list < "$file" >/dev/null
 
 docker run --rm \
   -v "$file":/backup.dump:ro \
@@ -27,6 +30,6 @@ docker run --rm \
   -e AWS_DEFAULT_REGION -e AWS_REQUEST_CHECKSUM_CALCULATION -e AWS_RESPONSE_CHECKSUM_VALIDATION \
   amazon/aws-cli \
   --endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com" \
-  s3 cp /backup.dump "s3://${R2_BUCKET}/postgres/anki-${ts}.dump"
+  s3 cp /backup.dump "s3://${R2_BUCKET}/postgres/$object"
 
-echo "$(date -u +%FT%TZ) backup ok: postgres/anki-${ts}.dump ($(du -h "$file" | cut -f1))"
+echo "$(date -u +%FT%TZ) backup ok: postgres/$object ($(du -h "$file" | cut -f1))"

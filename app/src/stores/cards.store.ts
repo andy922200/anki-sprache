@@ -18,17 +18,13 @@ interface CardsState {
 }
 
 const LLM_ERROR_KEYS: Record<string, string> = {
+  LLM_MATERIAL_UNAVAILABLE: 'errors.materialUnavailable',
   LLM_RATE_LIMITED: 'errors.llmRateLimited',
-  LLM_API_KEY_INVALID: 'errors.llmApiKeyInvalid',
-  LLM_QUOTA_EXCEEDED: 'errors.llmQuotaExceeded',
-  LLM_UPSTREAM_ERROR: 'errors.llmUpstreamError',
-  LLM_INVALID_RESPONSE: 'errors.llmUpstreamError',
-  LLM_PROVIDER_NOT_SET: 'errors.llmProviderNotSet',
-  LLM_API_KEY_MISSING: 'errors.llmApiKeyMissing',
+  LLM_UPSTREAM_ERROR: 'errors.materialUnavailable',
+  LLM_INVALID_RESPONSE: 'errors.materialUnavailable',
   EXAMPLES_GENERATION_IN_PROGRESS: 'errors.examplesInProgress',
 }
 
-const PREFETCH_AHEAD = 2
 // Wrong answers shown next to the right one in multiple choice.
 export const DISTRACTOR_COUNT = 3
 
@@ -128,50 +124,30 @@ export const useCardsStore = defineStore('cards', {
         await this.requestExamples(card.id)
       } catch (err) {
         // An abandoned chain must not raise errors over whatever is on screen now.
-        if (run === prepareRun) this.haltOnLlmError(err)
+        if (run !== prepareRun) return false
+        if (card.translation || card.examples.some((example) => example.translation)) return true
+        this.haltOnLlmError(err)
         return false
       }
       return run === prepareRun
     },
-    // A card without a translation cannot be a wrong answer; fetch only as many as are missing.
-    async ensureDistractors(run: number): Promise<boolean> {
-      // Upcoming cards first: the review would have to fetch them soon anyway.
-      const others = [...this.queue.slice(this.cursor + 1), ...this.queue.slice(0, this.cursor)]
-      let translated = others.filter((c) => c.translation).length
-      for (const { id } of others.filter((c) => !c.translation)) {
-        if (translated >= DISTRACTOR_COUNT) break
-        const index = this.queue.findIndex((c) => c.id === id)
-        if (!(await this.ensureCard(index, run))) return false
-        if (this.queue[index]?.translation) translated++
-      }
-      return true
-    },
-    // Blocks on what the question needs, then fills the next few cards in the background.
-    // Any LLM failure halts the whole chain until the user retries.
-    async prepareCurrent(withChoices = false) {
-      if (this.llmErrorKey || !this.CURRENT) return
+    async prepareCurrent() {
+      if (this.llmErrorKey || !this.CURRENT || this.practiceMode) return
       const run = ++prepareRun
       this.ensuring = true
       try {
-        if (!(await this.ensureCard(this.cursor, run))) return
-        if (withChoices && !(await this.ensureDistractors(run))) return
+        await this.ensureCard(this.cursor, run)
       } finally {
-        // Otherwise a newer run, or cancelPrepare(), owns the flag.
         if (run === prepareRun) this.ensuring = false
       }
-      void this.prefetchAhead(run)
     },
-    async prefetchAhead(run: number) {
-      for (let i = 1; i <= PREFETCH_AHEAD; i++) {
-        if (this.llmErrorKey || run !== prepareRun) return
-        const idx = this.cursor + i
-        if (idx >= this.queue.length) return
-        if (!(await this.ensureCard(idx, run))) return
-      }
-    },
-    retryLlm(withChoices = false) {
+    retryLlm() {
       this.llmErrorKey = null
-      return this.prepareCurrent(withChoices)
+      return this.prepareCurrent()
+    },
+    skipCurrent() {
+      this.cursor++
+      this.llmErrorKey = null
     },
     // Leaving the review: no further LLM requests, and late results change nothing on screen.
     cancelPrepare() {

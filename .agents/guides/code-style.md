@@ -63,7 +63,7 @@
 | 變數 / 函式 | camelCase | `submitReview()`、`userId` |
 | 常數 | UPPER_SNAKE_CASE | `LOCK_TTL_SECONDS` |
 | Enum 值 | UPPER_SNAKE | `'GOOGLE'`、`'LEARNING'` |
-| API 路徑 | kebab-case | `/me/llm-keys/:provider` |
+| API 路徑 | kebab-case | `/cards/:id/examples/ensure` |
 | Pinia Store 檔案 | `*.store.ts`，`defineStore('id', { ... })` | `auth.store.ts` |
 | Pinia Store getter | UPPER_SNAKE_CASE（**store 內 computed 屬性的特例**） | `IS_AUTHENTICATED`、`CURRENT`、`REMAINING` |
 

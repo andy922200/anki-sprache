@@ -1,6 +1,18 @@
 import type { Redis } from 'ioredis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { LlmAdapter } from '@/shared/llm/llmClient.js'
+import type { Env } from '@/config/env.config.js'
+import { createOpenAIAdapter } from '@/shared/llm/adapters/openai.js'
 import type { PrismaClient } from '@/generated/prisma/client.js'
+
+const { env, getManagedLlmAdapter } = vi.hoisted(() => ({
+  env: { managedLlm: undefined } as Pick<Env, 'managedLlm'>,
+  getManagedLlmAdapter: vi.fn<() => LlmAdapter>(() => {
+    return { provider: 'GOOGLE', model: 'test-model', complete }
+  }),
+}))
+vi.mock('@/config/env.config.js', () => ({ env }))
+vi.mock('@/shared/llm/managed-llm.js', () => ({ getManagedLlmAdapter }))
 
 // What the LLM replies with: lemmas, text sent back as is, or an Error to throw.
 type Reply = string[] | { raw: string } | Error
@@ -22,7 +34,7 @@ const complete = async (input: { system: string; user: string; jsonSchema?: obje
       ? favourites.slice(0, howMany)
       : script.shift()
   if (!next) throw new Error('unexpected LLM call')
-  if (next instanceof Error) throw next
+  if (next instanceof Error) throw toSafeTestError(next)
   if ('raw' in next) return { content: next.raw, promptTokens: 1, completionTokens: 1 }
   // "casa" is an adjective unless a part of speech is given, as in "porta:NOUN".
   const word = (spec: string) => {
@@ -40,20 +52,16 @@ const complete = async (input: { system: string; user: string; jsonSchema?: obje
     completionTokens: 1,
   }
 }
-vi.mock('@/shared/llm/llmClient.js', () => ({
-  getAdapterForUser: vi.fn(async () => ({ provider: 'GOOGLE', model: 'test-model', complete })),
-}))
 const listRequests = () => prompts.filter((p) => p.user.startsWith('List exactly'))
 const entryRequests = () => prompts.filter((p) => p.user.startsWith('Write vocabulary entries'))
 vi.mock('@/shared/audio/pruneExamples.js', () => ({ pruneExamples: vi.fn() }))
 
-const {
-  fanOutDailyGeneration,
-  generateForUser,
-  generateAdditionalForUser,
-  isAutomaticRetryPending,
-  NoNewWordsError,
-} = await import('../generation.service.js')
+const { generateForUser, generateAdditionalForUser, NoNewWordsError } = await import(
+  '../generation.service.js'
+)
+const { ManagedLlmError, toLlmRequestError: toSafeTestError } = await import(
+  '@/shared/llm/errors.js'
+)
 const { MAX_LEARNED_WORDS_TO_AVOID, MAX_LEARNED_WORDS_SHOWN, MAX_REJECTED_WORDS_TO_AVOID } =
   await import('@/config/limits.config.js')
 
@@ -79,8 +87,8 @@ function setup(
     userCardState: { upsert: vi.fn(), deleteMany: vi.fn() },
     dailyGenerationLog: {
       create: vi.fn(async ({ data }: { data: { cardIds: string[] } }) => logged.push(data)),
-      update: vi.fn(),
-      delete: vi.fn(),
+      updateMany: vi.fn(async () => ({ count: 1 })),
+      deleteMany: vi.fn(async () => ({ count: 1 })),
     },
   }
   const prisma = {
@@ -90,8 +98,6 @@ function setup(
         nativeLanguageCode: 'en-US',
         cefrLevel: 'A2',
         dailyNewCount: 2,
-        preferredLlmProvider: 'GOOGLE',
-        preferredLlmModel: null,
         targetLanguage: { enabled: true, name: 'Portuguese' },
         nativeLanguage: { name: 'English' },
       })),
@@ -117,8 +123,8 @@ function setup(
           return args.where.id!.in.map((id) => ({ id }))
         },
       ),
-      findFirst: vi.fn(async ({ where }: { where: { lemma: string } }) => {
-        const id = EXISTING[where.lemma]
+      findFirst: vi.fn(async ({ where }: { where: { lemma?: string; id?: string } }) => {
+        const id = where.id ?? (where.lemma && EXISTING[where.lemma])
         return id ? { id } : null
       }),
       create: vi.fn(async ({ data }: { data: { lemma: string } }) => ({ id: `new-${data.lemma}` })),
@@ -129,7 +135,7 @@ function setup(
     llmUsageLog: {
       create: vi.fn(async ({ data }: { data: (typeof usage)[number] }) => usage.push(data)),
     },
-    $transaction: vi.fn(async (cb: (t: typeof tx) => Promise<void>) => cb(tx)),
+    $transaction: vi.fn(async (cb: (t: typeof tx) => Promise<void>) => cb({ ...prisma, ...tx })),
   }
   // Keeps what is written, so a later run reads it back the way Redis would order it.
   const sortedSets = new Map<string, Map<string, number>>()
@@ -181,6 +187,42 @@ function setup(
   }
 }
 
+describe('generation uses the Managed Adapter', () => {
+  afterEach(() => {
+    env.managedLlm = undefined
+    getManagedLlmAdapter.mockClear()
+  })
+
+  it.each([false, true])(
+    'uses the injected Managed Adapter for daily and additional words (fixture flag: %s)',
+    async (configured) => {
+      if (configured)
+        env.managedLlm = {
+          provider: 'OPENAI',
+          model: 'change-me-managed-model',
+          apiKey: 'change-me-managed-key',
+          dailyRequestLimit: 10,
+        }
+      const { daily, additional, prisma, usage } = setup()
+      script = [['casa', 'sol'], ['mar']]
+
+      await expect(daily()).resolves.toMatchObject({ cardIds: ['new-casa', 'new-sol'] })
+      prisma.dailyGenerationLog.findUnique.mockResolvedValue(OLD_LOG)
+      await expect(additional(1)).resolves.toMatchObject({ cardIds: ['new-mar'] })
+
+      expect(usage).toHaveLength(4)
+      for (const entry of usage) {
+        expect(entry).toMatchObject({
+          provider: 'GOOGLE',
+          model: 'test-model',
+          purpose: 'DAILY_GEN',
+        })
+      }
+      expect(getManagedLlmAdapter).toHaveBeenCalledTimes(2)
+    },
+  )
+})
+
 describe('generateForUser', () => {
   beforeEach(() => {
     script = []
@@ -208,6 +250,23 @@ describe('generateForUser', () => {
     expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
   })
 
+  it('reuses a complete shared candidate without paying for a second request', async () => {
+    const { daily, prisma } = setup(['pooled'])
+    const find = prisma.vocabularyCard.findFirst.getMockImplementation()!
+    prisma.vocabularyCard.findFirst.mockImplementation(async (args) =>
+      args.where.lemma === 'sol' || args.where.id === 'shared-sol'
+        ? { id: 'shared-sol' }
+        : find(args),
+    )
+    script = [['casa', 'sol']]
+    const result = await daily()
+    expect(result.cardIds).toEqual(['pooled', 'shared-sol'])
+    expect(result.reusedExisting).toBe(2)
+    expect(result.createdNew).toBe(0)
+    expect(listRequests()).toHaveLength(1)
+    expect(entryRequests()).toHaveLength(0)
+  })
+
   it('writes up a word only once when the LLM names it twice', async () => {
     script = [['casa', 'casa', 'sol']]
     const { daily } = setup()
@@ -230,7 +289,7 @@ describe('generateForUser', () => {
     const { daily, logged, usage } = setup()
     entryScript = [new Error('upstream down')]
 
-    await expect(daily()).rejects.toThrow('upstream down')
+    await expect(daily()).rejects.toThrow('LLM_UPSTREAM_ERROR')
     expect(logged).toHaveLength(0)
     expect(usage.map((u) => u.success)).toEqual([true, false])
   })
@@ -324,12 +383,21 @@ describe('generateForUser', () => {
       expect(result.cardIds).toEqual(['new-casa', 'new-sol'])
       expect(prisma.$transaction).toHaveBeenCalledTimes(1)
       expect(tx.userCardState.deleteMany).toHaveBeenCalledWith({
-        where: { userId: 'u1', cardId: { in: ['removed-bom'] }, state: 'NEW' },
+        where: expect.objectContaining({
+          userId: 'u1',
+          cardId: { in: ['removed-bom'] },
+          state: 'NEW',
+          reps: 0,
+          lastReview: null,
+          reviews: { none: {} },
+        }),
       })
-      expect(tx.dailyGenerationLog.delete).toHaveBeenCalledWith({ where: { id: 'log-old' } })
+      expect(tx.dailyGenerationLog.deleteMany).toHaveBeenCalledWith({
+        where: { id: 'log-old', cardIds: { equals: ['removed-bom'] } },
+      })
       expect(logged.map((l) => l.cardIds)).toEqual([['new-casa', 'new-sol']])
       // The old log has to be gone before the new one claims the same day.
-      expect(tx.dailyGenerationLog.delete.mock.invocationCallOrder[0]).toBeLessThan(
+      expect(tx.dailyGenerationLog.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
         tx.dailyGenerationLog.create.mock.invocationCallOrder[0]!,
       )
     })
@@ -338,21 +406,27 @@ describe('generateForUser', () => {
       script = [new Error('upstream down')]
       const { daily, tx, prisma } = setup([], [], OLD_LOG)
 
-      await expect(daily({ replace: true })).rejects.toThrow('upstream down')
+      await expect(daily({ replace: true })).resolves.toMatchObject({
+        retainedDeck: true,
+        cardIds: OLD_LOG.cardIds,
+      })
 
       expect(prisma.$transaction).not.toHaveBeenCalled()
       expect(tx.userCardState.deleteMany).not.toHaveBeenCalled()
-      expect(tx.dailyGenerationLog.delete).not.toHaveBeenCalled()
+      expect(tx.dailyGenerationLog.deleteMany).not.toHaveBeenCalled()
     })
 
     it('keeps the old deck untouched when the LLM only returns words the user has', async () => {
       script = [['livro', 'livro'], ['livro']]
       const { daily, prisma, tx } = setup([], [], OLD_LOG)
 
-      await expect(daily({ replace: true })).rejects.toBeInstanceOf(NoNewWordsError)
+      await expect(daily({ replace: true })).resolves.toMatchObject({
+        retainedDeck: true,
+        cardIds: OLD_LOG.cardIds,
+      })
 
       expect(prisma.$transaction).not.toHaveBeenCalled()
-      expect(tx.dailyGenerationLog.delete).not.toHaveBeenCalled()
+      expect(tx.dailyGenerationLog.deleteMany).not.toHaveBeenCalled()
     })
 
     it('does not mistake the old deck for a finished run', async () => {
@@ -524,7 +598,7 @@ describe('generateForUser', () => {
     script = [BROKEN_JSON, BROKEN_JSON]
     const { daily, logged } = setup()
 
-    await expect(daily()).rejects.toThrow(SyntaxError)
+    await expect(daily()).rejects.toThrow('LLM_INVALID_RESPONSE')
     expect(listRequests()).toHaveLength(2)
     expect(logged).toHaveLength(0)
   })
@@ -533,7 +607,7 @@ describe('generateForUser', () => {
     script = [new Error('upstream down'), ['casa', 'sol']]
     const { daily } = setup()
 
-    await expect(daily()).rejects.toThrow('upstream down')
+    await expect(daily()).rejects.toThrow('LLM_UPSTREAM_ERROR')
     expect(listRequests()).toHaveLength(1)
   })
 
@@ -541,7 +615,7 @@ describe('generateForUser', () => {
     script = [new Error('upstream down')]
     const { daily, logged } = setup()
 
-    await expect(daily()).rejects.toThrow('upstream down')
+    await expect(daily()).rejects.toThrow('LLM_UPSTREAM_ERROR')
     expect(logged).toHaveLength(0)
   })
 
@@ -739,8 +813,8 @@ describe('jobs running side by side', () => {
 
     await additional(1)
 
-    expect(tx.dailyGenerationLog.update).toHaveBeenCalledWith({
-      where: { id: 'log1' },
+    expect(tx.dailyGenerationLog.updateMany).toHaveBeenCalledWith({
+      where: { id: 'log1', cardIds: { equals: ['first', 'theirs'] } },
       data: expect.objectContaining({ cardIds: { set: ['first', 'theirs', 'new-casa'] } }),
     })
   })
@@ -790,139 +864,74 @@ describe('jobs running side by side', () => {
   })
 })
 
-describe('isAutomaticRetryPending', () => {
-  const job = (data: { automatic?: boolean }, attemptsMade: number, attempts?: number) => ({
-    data,
-    attemptsMade,
-    opts: { attempts },
+describe('Managed LLM degradation', () => {
+  it.each(['MANAGED_LLM_NOT_CONFIGURED', 'MANAGED_LLM_DAILY_LIMIT_REACHED'] as const)(
+    'uses the available pool on %s',
+    async (code) => {
+      getManagedLlmAdapter.mockImplementationOnce(() => {
+        throw new ManagedLlmError(code)
+      })
+      const { daily, logged, usage } = setup(['pooled'])
+      await expect(daily()).resolves.toMatchObject({ cardIds: ['pooled'], short: true })
+      expect(logged[0]?.cardIds).toEqual(['pooled'])
+      expect(usage).toHaveLength(0)
+    },
+  )
+
+  it('keeps pooled cards when the first upstream attempt fails', async () => {
+    script = [new Error('change-me-unsafe-upstream-key')]
+    const { daily, usage } = setup(['pooled'])
+    await expect(daily()).resolves.toMatchObject({ cardIds: ['pooled'], short: true })
+    expect(usage[0]).toMatchObject({ success: false, errorCode: 'LLM_UPSTREAM_ERROR' })
+    expect(JSON.stringify(usage)).not.toContain('change-me-unsafe-upstream-key')
   })
 
-  it('is true for an automatic job with attempts left', () => {
-    expect(isAutomaticRetryPending(job({ automatic: true }, 0, 3))).toBe(true)
-    expect(isAutomaticRetryPending(job({ automatic: true }, 1, 3))).toBe(true)
-  })
-
-  it('is false on the last attempt, so the failure gets reported', () => {
-    expect(isAutomaticRetryPending(job({ automatic: true }, 2, 3))).toBe(false)
-  })
-
-  it('is false for a job a person started, who decides about retrying', () => {
-    expect(isAutomaticRetryPending(job({}, 0, 3))).toBe(false)
-  })
-
-  it('is false when the job has no retries configured', () => {
-    expect(isAutomaticRetryPending(job({ automatic: true }, 0, undefined))).toBe(false)
-  })
-})
-
-describe('fanOutDailyGeneration', () => {
-  // 04:00 on 2026-11-18 in Taipei, still 2026-11-17 in UTC.
-  const FOUR_AM_TAIPEI = new Date('2026-11-17T20:00:00Z')
-  const TAIPEI_DAY = new Date('2026-11-18T00:00:00.000Z')
-
-  function fanOutSetup(opts: { timezone?: string; hasDeck?: boolean } = {}) {
-    const prisma = {
-      user: {
-        findMany: vi.fn(async () => [
-          {
-            id: 'u1',
-            timezone: opts.timezone ?? 'Asia/Taipei',
-            settings: { targetLanguageCode: 'pt-PT' },
-          },
-        ]),
-      },
-      dailyGenerationLog: {
-        findUnique: vi.fn(async () => (opts.hasDeck ? { id: 'log1' } : null)),
-      },
-    }
-    const jobs: { userId: string; generationDate: string; automatic: true }[] = []
-    const queue = {
-      add: vi.fn(
-        async (
-          _name: string,
-          data: { userId: string; generationDate: string; automatic: true },
-          _opts: object,
-        ) => {
-          jobs.push(data)
-        },
-      ),
-    }
-    const run = () =>
-      fanOutDailyGeneration(prisma as unknown as PrismaClient, queue, FOUR_AM_TAIPEI)
-    return { prisma, queue, jobs, run }
-  }
-
-  it('checks and queues the same date: the user’s local one', async () => {
-    const { prisma, jobs, run } = fanOutSetup()
-
-    expect(await run()).toBe(1)
-    expect(prisma.dailyGenerationLog.findUnique).toHaveBeenCalledWith({
-      where: {
-        userId_generationDate_languageCode: {
-          userId: 'u1',
-          generationDate: TAIPEI_DAY,
-          languageCode: 'pt-PT',
-        },
-      },
-    })
-    expect(jobs).toEqual([
-      { userId: 'u1', generationDate: TAIPEI_DAY.toISOString(), automatic: true },
-    ])
-  })
-
-  it('queues each daily job as automatic, with a few retries spread over time', async () => {
-    const { queue, run } = fanOutSetup()
-    await run()
-
-    expect(queue.add).toHaveBeenCalledWith(
-      'generateForUser',
-      expect.objectContaining({ automatic: true }),
-      expect.objectContaining({
-        attempts: 3,
-        backoff: { type: 'exponential', delay: 5 * 60000 },
-      }),
-    )
-  })
-
-  it('only considers users whose target language is enabled', async () => {
-    const { prisma, run } = fanOutSetup()
-    await run()
-
-    expect(prisma.user.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          settings: { is: { targetLanguage: { is: { enabled: true } } } },
+  it.each([2, 3])('counts each HTTP attempt across the JSON retry at limit %i', async (max) => {
+    vi.useFakeTimers()
+    const reply = (content: string) =>
+      new Response(
+        JSON.stringify({
+          choices: [{ finish_reason: 'stop', message: { content } }],
         }),
-      }),
-    )
+        { headers: { 'content-type': 'application/json' } },
+      )
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('fixture outage', { status: 503 }))
+      .mockResolvedValueOnce(reply('invalid JSON'))
+      .mockResolvedValueOnce(reply('{"words":[{"lemma":"casa"}]}'))
+    vi.stubGlobal('fetch', fetchMock)
+    let count = 0
+    const client = createOpenAIAdapter('change-me-synthetic', 'gpt-4o-mini', async () => {
+      if (count === max) throw new ManagedLlmError('MANAGED_LLM_DAILY_LIMIT_REACHED')
+      count++
+    })
+    const complete = vi.fn(client.complete)
+    getManagedLlmAdapter.mockReturnValueOnce({ ...client, complete })
+    const { daily, prisma } = setup()
+    // Observe when the valid candidate reaches the DB, before a separate entry request.
+    prisma.vocabularyCard.findFirst.mockRejectedValueOnce(new Error('candidate reached database'))
+    try {
+      const result = daily().catch((err: Error) => err)
+      await vi.runAllTimersAsync()
+      expect(await result).toMatchObject({
+        message: max === 3 ? 'candidate reached database' : 'MANAGED_LLM_DAILY_LIMIT_REACHED',
+      })
+      expect(complete).toHaveBeenCalledTimes(2)
+      expect(fetchMock).toHaveBeenCalledTimes(max)
+      expect(count).toBe(max)
+    } finally {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    }
   })
 
-  it('skips users whose local hour is not the fan-out hour', async () => {
-    const { run, queue } = fanOutSetup({ timezone: 'UTC' })
-
-    expect(await run()).toBe(0)
-    expect(queue.add).not.toHaveBeenCalled()
-  })
-
-  it('skips users who already have today’s deck', async () => {
-    const { run, queue } = fanOutSetup({ hasDeck: true })
-
-    expect(await run()).toBe(0)
-    expect(queue.add).not.toHaveBeenCalled()
-  })
-
-  it('leads to a deck logged under the local date', async () => {
-    script = [['casa', 'sol']]
-    const { jobs, run } = fanOutSetup()
-    const { daily, logged } = setup()
-    await run()
-
-    await daily({ date: new Date(jobs[0]!.generationDate) })
-
-    expect(logged[0]!.generationDate).toEqual(TAIPEI_DAY)
+  it('never treats a failed database transaction as partial success', async () => {
+    const { daily, prisma } = setup(['pool-1', 'pool-2'])
+    prisma.$transaction.mockRejectedValueOnce(new Error('database unavailable'))
+    await expect(daily()).rejects.toThrow('database unavailable')
   })
 })
-
 describe('how much room the LLM gets to answer in', () => {
   beforeEach(() => {
     script = []

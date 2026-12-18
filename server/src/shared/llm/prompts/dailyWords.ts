@@ -151,16 +151,19 @@ export function buildWordResponseSchema(targetLanguageCode: string, nativeLangua
   const inVariety = (text: string) => !isOffVariety(targetLanguageCode, text)
   const inNativeWriting = (text: string) => !isOffNativeWriting(nativeLanguageCode, text)
   return z.object({
-    words: z.array(buildWordItemSchema(targetLanguageCode)).transform((words) =>
-      words.flatMap((word) => {
-        const sentences = word.sentences.filter(
-          (s) => inVariety(s.text) && inNativeWriting(s.translation),
-        )
-        return inVariety(word.lemma) && inNativeWriting(word.translation) && sentences.length > 0
-          ? [{ ...word, sentences }]
-          : []
-      }),
-    ),
+    words: z
+      .array(buildWordItemSchema(targetLanguageCode).nullable().catch(null))
+      .transform((words) =>
+        words.flatMap((word) => {
+          if (!word) return []
+          const sentences = word.sentences.filter(
+            (s) => inVariety(s.text) && inNativeWriting(s.translation),
+          )
+          return inVariety(word.lemma) && inNativeWriting(word.translation) && sentences.length > 0
+            ? [{ ...word, sentences }]
+            : []
+        }),
+      ),
   })
 }
 

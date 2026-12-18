@@ -10,7 +10,7 @@ describe('toLlmRequestError', () => {
 
     expect(err).toBeInstanceOf(LlmRequestError)
     expect(err).toMatchObject({ statusCode: 424, message: 'LLM_INVALID_RESPONSE' })
-    expect(err.cause).toBe(cause)
+    expect(err.cause).toBeUndefined()
   })
 
   it('still reports other errors as a provider error', () => {

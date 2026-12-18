@@ -125,7 +125,9 @@ describe('Google adapter', () => {
   ])('fails instead of returning an empty reply when %s', async (_case, body) => {
     fetchMock.mockResolvedValueOnce(respond(200, body))
 
-    await expect(adapter().complete({ system: 's', user: 'u' })).rejects.toThrow('SAFETY')
+    await expect(adapter().complete({ system: 's', user: 'u' })).rejects.toThrow(
+      'LLM_INVALID_RESPONSE',
+    )
   })
 
   it('tries 3 times in total on a persistent 503', async () => {
@@ -176,5 +178,86 @@ describe('Google adapter', () => {
     await done
 
     expect(failed).toBe(true)
+  })
+
+  it('isolates prompts, schemas, timeouts and retries across concurrent calls', async () => {
+    const shortSchema = { type: 'object', properties: { short: { type: 'boolean' } } }
+    const longSchema = { type: 'object', properties: { long: { type: 'string' } } }
+    let longRequests = 0
+    fetchMock.mockImplementation(async (url, init) => {
+      const body = String(init?.body)
+      if (body.includes('short prompt')) return hang(url, init)
+      if (body.includes('fail fast prompt') || ++longRequests === 1) return unavailable()
+      const reply = respond(200, {
+        candidates: [{ content: { role: 'model', parts: [{ text: '{"long":"answer"}' }] } }],
+      })
+      return Promise.race([
+        hang(url, init),
+        new Promise<Response>((resolve) => setTimeout(resolve, 7_000, reply)),
+      ])
+    })
+    const shared = adapter()
+    const long = shared.complete({
+      system: 'long system',
+      user: 'long prompt',
+      timeoutMs: 20_000,
+      attempts: 2,
+      jsonSchema: longSchema,
+    })
+    const short = shared.complete({
+      system: 'short system',
+      user: 'short prompt',
+      timeoutMs: 5_000,
+      attempts: 1,
+      jsonSchema: shortSchema,
+    })
+    const failFast = shared.complete({
+      system: 'fail fast system',
+      user: 'fail fast prompt',
+      attempts: 1,
+    })
+    const results = Promise.allSettled([short, long, failFast])
+    let timedOut = false
+    void short.catch(() => {
+      timedOut = true
+    })
+
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(timedOut).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(timedOut).toBe(true)
+    await vi.advanceTimersByTimeAsync(6_000)
+
+    await expect(results).resolves.toEqual([
+      expect.objectContaining({ status: 'rejected', reason: expect.any(Error) }),
+      expect.objectContaining({
+        status: 'fulfilled',
+        value: expect.objectContaining({ content: '{"long":"answer"}' }),
+      }),
+      expect.objectContaining({
+        status: 'rejected',
+        reason: expect.objectContaining({ statusCode: 424, code: 'LLM_UPSTREAM_ERROR' }),
+      }),
+    ])
+    const calls = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+    const shortCall = expect.objectContaining({
+      systemInstruction: expect.objectContaining({ parts: [{ text: 'short system' }] }),
+      generationConfig: expect.objectContaining({ responseJsonSchema: shortSchema }),
+    })
+    const longCall = expect.objectContaining({
+      systemInstruction: expect.objectContaining({ parts: [{ text: 'long system' }] }),
+      generationConfig: expect.objectContaining({ responseJsonSchema: longSchema }),
+    })
+    expect(calls.filter((body) => body.contents[0]?.parts[0]?.text === 'short prompt')).toEqual([
+      shortCall,
+    ])
+    expect(calls.filter((body) => body.contents[0]?.parts[0]?.text === 'long prompt')).toEqual([
+      longCall,
+      longCall,
+    ])
+    expect(
+      calls.filter((body) => body.contents[0]?.parts[0]?.text === 'fail fast prompt'),
+    ).toHaveLength(1)
+    expect(calls).toHaveLength(4)
   })
 })
