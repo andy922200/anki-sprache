@@ -155,7 +155,7 @@ async function skip(): Promise<void> {
       class="flex flex-col items-center gap-3 text-center"
       role="alert"
     >
-      <p class="text-ink-muted">{{ t(cards.llmErrorKey, { provider: '' }) }}</p>
+      <p class="text-ink-muted">{{ t(cards.llmErrorKey) }}</p>
       <div class="flex gap-2">
         <AppButton @click="retry">{{ t('review.retry') }}</AppButton>
         <AppButton variant="secondary" @click="skip">{{ t('review.skipCard') }}</AppButton>

@@ -59,7 +59,6 @@
 | `/review` | `ReviewPage.vue` | 需登入 | — | 複習介面；支援 FSRS 正式複習與 Practice 模式；選擇題只拿有翻譯的卡當干擾選項，不足 3 張時使用翻牌。正式複習只補目前顯示的卡，例句補充失敗時仍顯示既有素材；快速鍵 1–4 評分、Space / Enter 翻面、P 播放單字發音 | `mode=FLIP\|choice`、`practice=true` |
 | `/logbook` | `LogbookPage.vue` | 需登入 | — | 複習紀錄分頁（每頁 50 筆），可按評分與模式篩選 | — |
 | `/settings` | `SettingsPage.vue` | 需登入 | `/settings/api-keys` | 個人資料、目標語言（不含繁體中文）、CEFR、每日新詞數、偏好 LLM Provider + Model；母語與介面語系固定，不在此頁選擇，儲存時也不送出（主題不在此頁，由頁首與登入頁的 `ThemeToggle` 切換） | — |
-| `/settings/api-keys` | `ApiKeysPage.vue` | 需登入 | —（Settings 子頁面） | OpenAI / Anthropic / Google API Key 管理；僅顯示 12 字元指紋；新增 / 取代 / 刪除 | — |
 | `/:pathMatch(.*)*` | `NotFoundPage.vue` | 公開 | — | 404 Fallback | — |
 
 合計 **7 個路由**，其中 `/settings/api-keys` 為 `/settings` 的子頁面。

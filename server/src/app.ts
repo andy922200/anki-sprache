@@ -28,7 +28,6 @@ import errorHandlerPlugin from '@/shared/plugins/errorHandler.js'
 import { authRoutes } from '@/modules/auth/auth.routes.js'
 import { usersRoutes } from '@/modules/users/users.routes.js'
 import { settingsRoutes } from '@/modules/settings/settings.routes.js'
-import { llmKeysRoutes } from '@/modules/llmKeys/llmKeys.routes.js'
 import { languagesRoutes } from '@/modules/languages/languages.routes.js'
 import { audioRoutes } from '@/modules/audio/audio.routes.js'
 import { cardsRoutes } from '@/modules/cards/cards.routes.js'
@@ -122,7 +121,6 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(authRoutes, { prefix: '/auth' })
   await app.register(usersRoutes, { prefix: '/me' })
   await app.register(settingsRoutes, { prefix: '/me/settings' })
-  await app.register(llmKeysRoutes, { prefix: '/me/llm-keys' })
   await app.register(languagesRoutes, { prefix: '/languages' })
   await app.register(cardsRoutes, { prefix: '/cards' })
   await app.register(audioRoutes, { prefix: '/audio' })

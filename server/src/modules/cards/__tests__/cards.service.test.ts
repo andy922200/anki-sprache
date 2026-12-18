@@ -68,8 +68,6 @@ function setup(opts: {
       findUniqueOrThrow: vi.fn(async () => ({
         cefrLevel: 'B1',
         nativeLanguageCode: opts.native?.code ?? 'en-US',
-        preferredLlmProvider: 'OPENAI',
-        preferredLlmModel: null,
         targetLanguageCode: opts.target?.code ?? 'de-DE',
         targetLanguage: { name: opts.target?.name ?? 'German' },
         nativeLanguage: { name: opts.native?.name ?? 'English' },

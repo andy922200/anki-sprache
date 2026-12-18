@@ -39,14 +39,14 @@ interface UseDailyGenerationResult {
 }
 
 // A 409 for this message means the user's own job is already queued or running. It carries no
-// job ID, so the caller follows it through the same status polling instead of posting again.
-function joinRunningJob(err: unknown): { status: 'queued'; jobId: undefined } {
+// job ID, so poll for deck updates without attributing them to this request.
+function joinRunningJob(err: unknown): { status: 'in-progress'; jobId: undefined } {
   if (
     axios.isAxiosError(err) &&
     err.response?.status === 409 &&
     err.response.data?.message === 'GENERATION_IN_PROGRESS'
   ) {
-    return { status: 'queued', jobId: undefined }
+    return { status: 'in-progress', jobId: undefined }
   }
   throw err
 }
@@ -144,7 +144,9 @@ export function useDailyGeneration({
         // `done: true` means DailyGenerationLog was committed — the
         // authoritative signal that cards exist.
         const result = await pollStatus(res.jobId, isReady)
-        if (result.kind === 'finished') {
+        if (res.status === 'in-progress') {
+          ui.toast('info', t('dashboard.generationAlreadyInProgress'))
+        } else if (result.kind === 'finished') {
           const { cardIds, lastError, topUpsLeft } = result.status
           if (result.status.job?.retainedDeck) {
             ui.toast('info', t('dashboard.retainedDeck'))
@@ -215,11 +217,13 @@ export function useDailyGeneration({
           ? generationApi.generateMore(count, fillShortfall, version)
           : generationApi.generateMore(count, fillShortfall)
       ).catch(joinRunningJob)
-      ui.toast('success', t('dashboard.generateMoreQueued'))
+      if (job.status !== 'in-progress') ui.toast('success', t('dashboard.generateMoreQueued'))
       // Poll until new cards show up (log.cardIds length grows)
       const before = status.value?.cardIds.length ?? 0
       const result = await pollStatus(job.jobId, (s) => s.done && s.cardIds.length > before)
-      if (result.kind === 'finished') {
+      if (job.status === 'in-progress') {
+        ui.toast('info', t('dashboard.generationAlreadyInProgress'))
+      } else if (result.kind === 'finished') {
         const { cardIds, lastError, topUpsLeft } = result.status
         const got = result.status.job?.cardIds?.length ?? cardIds.length - before
         if (result.status.job?.unavailable)

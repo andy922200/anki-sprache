@@ -2,7 +2,7 @@
 
 > 用途：修改 `deploy/`、Dockerfile、CI workflow、正式環境 env 或 Cookie / CORS 部署設定前閱讀。
 >
-> 部署拓樸、元件對照、VM 與 Pages 設定步驟、GitHub Actions 一次性設定、備份還原、`MASTER_KEY` 與 Postgres 18 volume 等注意事項都在 [README](../../README.md) 的部署章節，本檔只記錄**改動時要守的規則**，不重複。
+> 部署拓樸、元件對照、VM 與 Pages 設定步驟、GitHub Actions 一次性設定、備份還原與 Postgres 18 volume 等注意事項都在 [README](../../README.md) 的部署章節，本檔只記錄**改動時要守的規則**，不重複。
 >
 > 相關：[security.md](./security.md)（Cookie 策略）、[architecture.md](./architecture.md)
 
@@ -15,7 +15,7 @@
 - `server` / `worker` 映像以非 root 的 `node` 使用者執行（`dockerfile.test.ts` 把關）；程式檔案為 root 所有、執行時唯讀，執行期要寫檔只能寫 `/tmp`。
 - Redis 必須維持 `noeviction`（BullMQ 要求，否則排隊中的 job 可能無聲消失）。
 - `Dockerfile.server` / `Dockerfile.worker` 的 `prisma generate` 需帶佔位的 `DATABASE_URL`（`prisma.config.ts` 載入時就要求該變數），否則在沒有注入環境變數的建置環境會失敗。
-- `server` 容器啟動時會自動跑 `prisma migrate deploy` 與 `prisma/seed.ts`；seed 內有 `Language` 表 count 守衛，只會在全新 DB 插入種子資料，既有資料不會被覆寫。所以新增或停用語言不能只改 seed，既有資料庫需要另寫 migration。
+- `server` 容器啟動時會自動跑 `prisma migrate deploy` 與 `prisma/seed.ts`；seed 對內建的七個 `Language` 代碼執行 upsert，只新增缺漏列，保留既有設定。所以新增或停用語言不能只改 seed，既有資料庫需要另寫 migration。
 - 一般自動部署由 `deploy/rollout.sh` 停止舊 Server 與 Worker、備份、拉取當次建置的映像。備份失敗時停止，維護人員核對後再恢復服務。
 - Actions 使用 `deploy` concurrency group，遠端以 `flock` 保護 Compose 同步、停寫及重建。每次 SSH 傳至獨立暫存目錄。鎖可阻擋 SSH 中斷後尚未結束的遠端 rollout。Ubuntu 主機需提供 `flock` 和 `timeout`。
 - SHA 標籤供查找，部署取用同次 build 輸出的兩個 registry digest，另驗 OCI revision label 和正在執行的 image ID。Server 的 Migration 連線設有 5 秒 lock timeout 與 60 秒 statement timeout。Migration 與 seed 都成功後才有內部 `/health`。Worker 在 Server 就緒後啟動，等待兩個 BullMQ consumer 就緒。指令只重建應用程式服務，保留 PostgreSQL、Redis、cloudflared 與具名 volume。失敗或取消時停止應用程式容器，先檢查 DB、映像、佇列及已完成工作。
@@ -24,7 +24,7 @@
 ## 資料遷移與回退
 
 - 會轉換既有資料的 migration，部署前先依 [security.md](./security.md) 的規範取得逐次授權並做正式環境唯讀稽核；確認備份與還原可行，並用合成資料在拋棄式資料庫驗證資料筆數及外鍵。`server` 啟動時自動執行 migration，不能把正式環境部署當成 dry-run。
-- Compose 會分別重建 `server` 與 `worker`，worker 不會等待 server 的 migration；舊 worker 也可能在 migration 後短暫存活。若新舊版本無法共用資料格式，部署前須評估並排除執行中或即將執行的工作，避開每日生成時段；worker 逾停止期限的工作可能以 stalled 重跑。
+- 破壞性 Migration 需要獨立維護窗口。API 維護規則只覆蓋 API hostname，驗證 SSH hostname 仍可操作。舊 Server 排空並停止後，暫停歷史及新版的業務佇列，含 `user-generation`、`daily-fanout` 與 `refresh-token-cleanup`。確認 active 歸零，再停止舊 Worker。核對其他 writer 與舊程序的重啟來源。應用程式 Worker 的 shutdown deadline 是 8 秒，單純延長 Docker timeout 仍不能保證排空。
 - 回退時先確認舊程式與目前資料及 schema 是否相容；舊映像即使啟動成功，也可能到執行期才因資料格式不相容而失敗。須事先規劃資料回退或備份還原及新資料的處理，不修改歷史 migration，也不要把一次性反向 SQL 放入 `prisma/migrations/` 以免後續部署自動套用。
 - 繁中母語及地區語言代碼遷移的歷史切換條件與回退限制，包含後者的反向 SQL，保存在 [Git 歷史](https://github.com/andy922200/anki-sprache/commit/0be879147fd5af25fff47df8449a449e7f9eba51)。兩次遷移均不能只回退映像；地區代碼的反向對照前須處理新增變體，且不會還原新版期間產生的資料。操作前仍須重新評估適用性並取得授權。
 - 繁中母語遷移的部署後使用者分布複查紀錄尚未找到；發版前稽核見 [PR #26](https://github.com/andy922200/anki-sprache/pull/26)，後續若需確認，依 [正式 DB 唯讀稽核](./security.md#正式-db-唯讀稽核)逐次取得授權並記錄結果。
@@ -53,7 +53,7 @@
 
 ## 環境變數
 
-- `server` 與 `worker` 必填（Zod 校驗，缺任一個會啟動失敗）：`DATABASE_URL`、`REDIS_URL`、`JWT_ACCESS_SECRET`、`JWT_REFRESH_SECRET`、`MASTER_KEY`、`GOOGLE_CLIENT_ID`、`R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`、`R2_PUBLIC_URL`、`GOOGLE_TTS_API_KEY`。正式環境另需 `CORS_ORIGIN`、`COOKIE_DOMAIN`、`COOKIE_SECURE=true`。
+- `server` 與 `worker` 必填（Zod 校驗，缺任一個會啟動失敗）：`DATABASE_URL`、`REDIS_URL`、`JWT_ACCESS_SECRET`、`JWT_REFRESH_SECRET`、`GOOGLE_CLIENT_ID`、`R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`、`R2_PUBLIC_URL`、`GOOGLE_TTS_API_KEY`。正式環境另需 `CORS_ORIGIN`、`COOKIE_DOMAIN`、`COOKIE_SECURE=true`。
 - Managed LLM 的 `LLM_PROVIDER`、`LLM_MODEL`、`LLM_API_KEY`、`LLM_DAILY_REQUEST_LIMIT` 為選填，須一起填妥或全部留白。`server` 與 `worker` 共用 `app.env`，更新後須重建兩個容器，讓新程序讀取新設定。真實金鑰只在執行期注入，CI 與 Docker Build 無須提供。
 - `deploy/.env`（compose 內插用）：`POSTGRES_PASSWORD`、`TUNNEL_TOKEN`。
 - 新增或移除環境變數時，同步更新 `config/env.config.ts`、`server/.env.example`、`deploy/app.env.example`，以及 README 的安裝步驟。
@@ -73,3 +73,11 @@
 ### Redis 計數持久化
 
 計數採 Redis 的 UTC 日界，於次日零時到期。使用現有 AOF、具名 `redisdata` volume 與 `noeviction`。確認 AOF 與磁碟狀態，部署保留現有 volume。Redis 斷線、逾時或結果不確定時停止付費派送。AOF 尚未同步、volume 遺失或還原仍可能回退當日計數。確認計數遺失時，將四項設定同時留白、重建 Server 與 Worker，待 UTC 換日或核對安全恢復後啟用。Redis 記獲准嘗試，`LlmUsageLog` 記應用層結果，實際費用依供應商帳單。
+
+
+## BYOK 退役切換
+
+1. 核對正式使用中的 Pages commit、兩個映像 digest、正式唯讀稽核與回復演練。停寫後做 Pre-audit 與一致性備份，再授權 Release PR 合併。預先確認七個內建語言均存在，讓新版 seed 無需寫入。備份使用獨立 R2 物件，留存成功還原證據、物件完整性、映像 digest 及受控的舊 `MASTER_KEY` 至恢復後至少 14 天。依「映像保護與清理」釘選目前正在執行的 Server／Worker 映像，作為回退映像。
+2. 維護窗口暫停新版使用的兩條佇列，包含原本不存在的 `refresh-token-cleanup`。暫停會在 Redis 保留，新 Worker 可完成連線及排程設定，舊工作與 Token 清理均不會寫入。逐一核對 queue 暫停、active 狀態及其他 writer，並維持一般 API 封鎖。完成 [Post-audit](./security.md#byok-退役稽核) 與前後比較前，只允許 live health／唯讀稽核，登入、複習、生成、設定及其他會寫入的 smoke 都等到稽核通過。
+3. 依上方排程規則處理舊工作。核對新版 Pages 已發布及重新載入取得新版 bundle。若正式舊版首頁會呼叫退役的金鑰 API，維護公告使用「如果你在更新前已開啟頁面，請重新整理以恢復首頁的複習入口」。稽核通過後恢復原先應運作的新版 Queue，驗證前後端，再恢復 API 一般流量。
+4. 先採 Forward Fix。Migration 失敗、Post-audit 不符或 writer 狀態未知時維持停機。Migration 因鎖逾時等原因失敗時，`_prisma_migrations` 會留下未完成的紀錄，之後每次 `migrate deploy` 都以 P3009 拒絕套用，Server 不會就緒，需另經核准才能處置該紀錄（已在隔離 PostgreSQL 重現，結構維持原狀）。回退映像前先核對現行 Schema。已套用退役 DDL 時，以受控隔離環境還原及核對新增學習資料，經另外核准才處置資料或 migration history。14 天後另經核准處理舊金鑰及備份清理。

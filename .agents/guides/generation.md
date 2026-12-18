@@ -23,4 +23,4 @@
 - 每日、Force、追加及補足共用使用者鎖。Job 保存日期、語言與卡組快照，先查已提交的結果才決定是否再次生成。共用詞庫保留資料庫唯一鍵與 P2002 衝突後重查。
 - Redis key（皆為短期暫存）：`gen:no-new-words:<userId>`（1 小時，供 UI 詢問重試，每次請求前清除）、`gen:recent-rejected-lemmas:<userId>`（24 小時，被拒的字，以被拒時間為分數的 sorted set；下次請求把最新的 `MAX_REJECTED_WORDS_TO_AVOID` 個帶入 prompt 避開）、`gen:top-ups:<userId>:<date>`（補足次數，`<date>` 為使用者當地日期）、`gen:short-streak:<userId>`（連續湊不滿次數，達 `SHORT_STREAK_HINT_THRESHOLD` 時 `/generate/status` 回 `suggestHigherLevel`，Dashboard 提示調高 CEFR）。
 
-`GET /generate/status?jobId=…` 只回傳當前登入者的工作結果。舊排程切換見 [部署指南](./deployment.md)。
+`GET /generate/status?jobId=…` 只回傳當前登入者的工作結果。收到無工作 ID 的 `409 GENERATION_IN_PROGRESS` 時，前端輪詢並更新卡組，以中性提示說明已有工作，避免把另一個工作的結果顯示為本次成功或接續補足確認。舊排程切換見 [部署指南](./deployment.md)。

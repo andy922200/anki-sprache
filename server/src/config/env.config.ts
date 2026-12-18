@@ -25,10 +25,6 @@ const baseEnvSchema = z.object({
   ACCESS_TOKEN_TTL: z.string().default('15m'),
   REFRESH_TOKEN_TTL: z.string().default('30d'),
 
-  MASTER_KEY: z
-    .string()
-    .refine((v) => Buffer.from(v, 'base64').length === 32, 'MASTER_KEY must decode to 32 bytes'),
-
   GOOGLE_CLIENT_ID: z.string().min(1),
 
   // Cloudflare R2 (S3-compatible) for TTS audio storage

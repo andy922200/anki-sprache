@@ -5,8 +5,6 @@
     "cancel": "取消",
     "close": "關閉",
     "loading": "載入中",
-    "none": "無",
-    "optional": "選填",
     "retry": "重試"
   },
   "app": {
@@ -51,6 +49,7 @@
     "generationFailed": "產生失敗：{error}",
     "generationTooSlow": "產生花費時間超過預期 — 請檢查 worker 日誌",
     "generationStillRunning": "正在背景產生中 — 請稍後重新整理查看結果",
+    "generationAlreadyInProgress": "已有生成工作，請查看今日字卡的更新。",
     "partialUnavailable": "已配發 {count} 個新字，其餘素材暫時無法補齊。",
     "fillShortfall": "補足 {count} 個新字",
     "retainedDeck": "已保留原有卡組。",
@@ -136,51 +135,10 @@
     "preferences": "偏好",
     "theme": "主題",
     "uiLanguage": "介面語言",
-    "llm": "LLM",
-    "preferredProvider": "偏好提供者",
-    "model": "模型 ({optional})",
-    "modelHint": "留空即使用推薦預設值 ({default})。",
-    "providerDefault": "提供者預設值",
-    "pickProviderFirst": "請先選擇提供者",
-    "manageKeys": "管理你的 API 金鑰請至",
-    "apiKeysLink": "API 金鑰",
-    "modelDocsHint": "模型名稱常有更動 — 請查閱各提供者官方文件取得最新 ID。",
     "saved": "設定已儲存",
     "saveFailed": "儲存設定失敗",
     "maxDueCards": "單次複習卡片上限",
     "maxDueCardsHint": "一次複習佇列最多載入的待複習卡片數（1–200）。"
-  },
-  "apiKeys": {
-    "title": "API 金鑰",
-    "intro": "你的金鑰以 AES-256-GCM 加密儲存，僅用於產生你的每日單字，絕不暴露給瀏覽器。",
-    "saved": "已儲存 · 指紋",
-    "notConfigured": "尚未設定",
-    "placeholder": "貼上你的 API 金鑰",
-    "save": "儲存",
-    "replace": "替換",
-    "remove": "刪除",
-    "providerSaved": "{provider} 金鑰已儲存",
-    "providerRemoved": "{provider} 金鑰已刪除",
-    "saveFailed": "儲存金鑰失敗",
-    "currentPreferred": "目前偏好：{provider}",
-    "changePreferred": "更改",
-    "noProviderYet": "你還沒選擇偏好的 LLM 提供者 — 先到設定挑一個，每日單字與例句調整才能運作。",
-    "pickProviderLink": "前往設定選擇 →",
-    "showOthers": "管理其他提供者的金鑰",
-    "hideOthers": "收合",
-    "othersCount": "（{count} 已儲存）"
-  },
-  "llmSetup": {
-    "title": "需要設定 LLM",
-    "missingProviderIntro": "每日單字由 LLM 使用「你自己的 API Key」產生 — 這樣服務可保持免費並讓你掌控成本。你還沒選擇提供者。",
-    "grabKey": "先從支援的提供者取得一組 API 金鑰：",
-    "pasteYourKey": "貼上你的金鑰",
-    "pasteYourKeyHint": "（會加密儲存，瀏覽器不會看見）。",
-    "pickProvider": "到設定裡選擇你偏好的提供者",
-    "pickProviderHint": "完成後回到這裡。",
-    "missingKeyIntro": "你偏好的提供者是 {provider}，但尚未上傳對應的金鑰。",
-    "getKey": "取得 {provider} 金鑰",
-    "thenPaste": "然後貼到這裡"
   },
   "generation": {
     "generating": "正在產生今日單字…",
@@ -202,11 +160,6 @@
     "dark": "暗色",
     "system": "跟隨系統"
   },
-  "provider": {
-    "OPENAI": "OpenAI",
-    "ANTHROPIC": "Anthropic Claude",
-    "GOOGLE": "Google Gemini"
-  },
   "notFound": {
     "title": "404",
     "message": "找不到頁面",
@@ -220,12 +173,7 @@
     "networkError": "網路錯誤",
     "unknown": "未知錯誤",
     "llmRateLimited": "LLM 供應商限制了請求頻率（429），請稍候再重試。",
-    "llmApiKeyInvalid": "LLM API 金鑰被拒絕，請至 API 金鑰頁面確認。",
-    "llmQuotaExceeded": "LLM 帳戶額度不足或已用盡。",
     "materialUnavailable": "暫時無法補充學習素材。",
-    "llmUpstreamError": "LLM 供應商回傳錯誤，請稍後重試。",
-    "llmProviderNotSet": "請先在設定中選擇偏好的 LLM 供應商，才能產生例句。",
-    "llmApiKeyMissing": "請先在設定 → API 金鑰中新增金鑰，才能產生例句。",
     "examplesInProgress": "例句仍在產生中，請稍後再試。"
   }
 }

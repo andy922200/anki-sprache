@@ -2,12 +2,7 @@ import { inspect } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Env } from '@/config/env.config.js'
 
-const { constructors, decryptSecret } = vi.hoisted(() => ({
-  constructors: { OPENAI: vi.fn(), ANTHROPIC: vi.fn(), GOOGLE: vi.fn() },
-  decryptSecret: vi.fn(() => {
-    throw new Error('Managed LLM must never decrypt BYOK credentials')
-  }),
-}))
+const constructors = vi.hoisted(() => ({ OPENAI: vi.fn(), ANTHROPIC: vi.fn(), GOOGLE: vi.fn() }))
 
 let managedLlm: Env['managedLlm']
 vi.mock('@/config/env.config.js', () => ({
@@ -17,7 +12,6 @@ vi.mock('@/config/env.config.js', () => ({
     },
   },
 }))
-vi.mock('@/shared/crypto/aesGcm.js', () => ({ decryptSecret }))
 vi.mock('@/generated/prisma/client.js', () => {
   throw new Error('Managed LLM must not load Prisma Client')
 })
@@ -66,7 +60,6 @@ beforeEach(() => {
 
 afterEach(() => {
   expect(fetchMock).not.toHaveBeenCalled()
-  expect(decryptSecret).not.toHaveBeenCalled()
   vi.clearAllMocks()
   vi.unstubAllGlobals()
 })

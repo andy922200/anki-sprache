@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { useDailyGeneration } from '@/composables/useDailyGeneration'
 import { i18n } from '@/i18n'
+import { useSettingsStore } from '@/stores/settings.store'
 import { useUiStore } from '@/stores/ui.store'
 import type { GenerationStatusDto } from '@/types/domain'
 
@@ -162,7 +163,9 @@ describe('useDailyGeneration', () => {
   })
 
   describe('when a job for the user is already running', () => {
-    it('follows it through the status instead of posting again or reporting a failure', async () => {
+    const neutral = "info:A generation job was already in progress. Check today's deck for updates."
+
+    it('polls for deck changes and reports the ambiguous result neutrally', async () => {
       mocks.generateToday.mockRejectedValue(conflict('GENERATION_IN_PROGRESS'))
       mocks.getStatus
         .mockResolvedValueOnce(statusWith([], { done: false }))
@@ -174,11 +177,47 @@ describe('useDailyGeneration', () => {
       expect(mocks.generateToday).toHaveBeenCalledTimes(1)
       expect(mocks.getStatus).toHaveBeenCalledTimes(2)
       expect(mocks.getStatus).toHaveBeenCalledWith(undefined, undefined)
-      expect(messages()).toEqual(['success:Generated 2 new words'])
+      expect(messages()).toEqual([neutral])
       expect(refresh).toHaveBeenCalledTimes(1)
     })
 
-    it('stops after the usual bounded wait and says it is still running', async () => {
+    it('does not confirm a top-up when another job changes the deck during Force', async () => {
+      useSettingsStore().settings = {
+        targetLanguageCode: 'de-DE',
+        nativeLanguageCode: 'zh-TW',
+        cefrLevel: 'B1',
+        dailyNewCount: 5,
+        maxDueCards: 50,
+        theme: 'SYSTEM',
+        uiLanguage: 'ZH_TW',
+      }
+      mocks.generateToday.mockRejectedValue(conflict('GENERATION_IN_PROGRESS'))
+      mocks.getStatus.mockResolvedValue(statusWith(['a', 'b']))
+      const { generate, refresh, messages } = setup(['a'])
+
+      await runPolling(generate(true))
+
+      expect(confirmDialog).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Regenerate'))
+      expect(mocks.generateToday).toHaveBeenCalledTimes(1)
+      expect(mocks.generateMore).not.toHaveBeenCalled()
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(messages()).toEqual([neutral])
+    })
+
+    it('does not confirm another top-up when an unrelated job adds fewer cards', async () => {
+      mocks.generateMore.mockRejectedValue(conflict('GENERATION_IN_PROGRESS'))
+      mocks.getStatus.mockResolvedValue(statusWith(['a', 'b']))
+      const { generateMore, refresh, messages } = setup(['a'])
+
+      await runPolling(generateMore(2, true))
+
+      expect(confirmDialog).not.toHaveBeenCalled()
+      expect(mocks.generateMore).toHaveBeenCalledTimes(1)
+      expect(refresh).toHaveBeenCalledTimes(1)
+      expect(messages()).toEqual([neutral])
+    })
+
+    it('stops polling after the usual bounded wait', async () => {
       mocks.generateMore.mockRejectedValue(conflict('GENERATION_IN_PROGRESS'))
       mocks.getStatus.mockResolvedValue(statusWith(['a']))
       const { generateMore, messages } = setup(['a'])
@@ -187,8 +226,7 @@ describe('useDailyGeneration', () => {
 
       expect(mocks.generateMore).toHaveBeenCalledTimes(1)
       expect(mocks.getStatus).toHaveBeenCalledTimes(POLL_MAX_ATTEMPTS)
-      expect(messages().join('\n')).not.toContain('unavailable')
-      expect(messages().at(-1)).toMatch(/^info:Still generating/)
+      expect(messages()).toEqual([neutral])
     })
 
     it('still reports any other conflict as a failure without polling', async () => {

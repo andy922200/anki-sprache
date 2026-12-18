@@ -31,8 +31,6 @@ export interface UserSettingsDto {
   cefrLevel: CEFR
   dailyNewCount: number
   maxDueCards: number
-  preferredLlmProvider: LlmProvider | null
-  preferredLlmModel: string | null
   theme: ThemePref
   uiLanguage: UiLanguage
 }
@@ -67,12 +65,6 @@ export interface CardDto {
   audioUrl: string | null
   examples: ExampleDto[]
   state: CardStateDto | null
-}
-
-export interface MaskedKeyDto {
-  provider: LlmProvider
-  keyFingerprint: string
-  updatedAt: string
 }
 
 export interface ReviewLogEntry {

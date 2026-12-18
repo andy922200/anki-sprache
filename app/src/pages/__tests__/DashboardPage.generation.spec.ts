@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   generateMore: vi.fn(),
   getDue: vi.fn(),
   getToday: vi.fn(),
-  listKeys: vi.fn(),
   getSettings: vi.fn(),
 }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
@@ -21,7 +20,6 @@ vi.mock('@/api/generation.api', () => ({
   generateToday: mocks.generateToday,
 }))
 vi.mock('@/api/cards.api', () => ({ getDue: mocks.getDue, getToday: mocks.getToday }))
-vi.mock('@/api/llmKeys.api', () => ({ listKeys: mocks.listKeys }))
 vi.mock('@/api/settings.api', () => ({ getSettings: mocks.getSettings }))
 
 import DashboardPage from '../DashboardPage.vue'
@@ -35,8 +33,6 @@ const settings: UserSettingsDto = {
   cefrLevel: 'A1',
   dailyNewCount: 5,
   maxDueCards: 50,
-  preferredLlmProvider: 'OPENAI',
-  preferredLlmModel: null,
   theme: 'SYSTEM',
   uiLanguage: 'EN',
 }
@@ -67,7 +63,7 @@ const toast = vi.fn<(kind: ToastKind, message: string) => void>()
 async function mountDashboard(initial: GenerationStatusDto = pending) {
   mocks.getStatus.mockResolvedValueOnce(initial)
   const wrapper = mount(DashboardPage, {
-    global: { plugins: [i18n], stubs: { LlmSetupCard: true } },
+    global: { plugins: [i18n] },
   })
   await flushPromises()
   mocks.getStatus.mockClear()
@@ -108,9 +104,6 @@ describe('DashboardPage generation', () => {
     mocks.getStatus.mockResolvedValue(pending)
     mocks.getDue.mockResolvedValue([])
     mocks.getToday.mockResolvedValue([])
-    mocks.listKeys.mockResolvedValue([
-      { provider: 'OPENAI', keyFingerprint: '…abcd', updatedAt: '2026-11-17T00:00:00Z' },
-    ])
     mocks.generateToday.mockResolvedValue({ jobId: 'j', status: 'queued' })
     mocks.generateMore.mockResolvedValue({ jobId: 'j', status: 'queued' })
   })

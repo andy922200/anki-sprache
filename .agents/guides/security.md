@@ -1,6 +1,6 @@
 # 安全性考量
 
-> 用途：修改認證、JWT、BYOK 加密、Cookie、Rate Limit、CORS 等安全相關程式前閱讀。
+> 用途：修改認證、JWT、代管金鑰、Cookie、Rate Limit、CORS 等安全相關程式前閱讀。
 >
 > 相關：[backend.md](./backend.md)、[deployment.md](./deployment.md)、[generation.md](./generation.md)
 
@@ -18,22 +18,15 @@
 | Access | Pinia 記憶體（**不**存 localStorage） | `ACCESS_TOKEN_TTL`（預設 15m） | `JWT_ACCESS_SECRET`（≥ 32 字元，Zod 強制） | `Authorization: Bearer <token>` |
 | Refresh | httpOnly cookie `refresh_token` | `REFRESH_TOKEN_TTL`（預設 30d） | `JWT_REFRESH_SECRET`（≥ 32 字元） | DB 只存 SHA-256 hash，輪替時舊 token 標記 `revokedAt` |
 
-過期的 refresh token 由 worker 的每小時排程（`dailyFanout`）一併刪除；只撤銷但未過期的保留到過期。
+過期的 refresh token 由 worker 的 `refresh-token-cleanup` 每小時排程刪除；只撤銷但未過期的保留到過期。
 
 驗證路徑：`server/src/modules/auth/auth.service.ts`、`server/src/shared/plugins/auth.plugin.ts`。
 
 前端在收到 401 時由 `composables/useAxios.ts` 透過單一共享的 `refreshPromise` 呼叫 `/auth/refresh`，避免並發重複輪替。實際請求在 `auth.refresh()`（有 15 秒逾時），並用 Web Locks（`navigator.locks`）讓多個分頁輪流換 token，避免後到的分頁拿已撤銷的舊 token 而被登出；只有 refresh 回 401 才清除登入狀態，5xx、429、斷線則保留並提示。
 
-## BYOK AES-256-GCM 加密
+## 代管 LLM 金鑰
 
-- 檔案：`server/src/shared/crypto/aesGcm.ts`
-- 演算法：AES-256-GCM（Node.js 原生 `crypto`，具 authenticated encryption）。
-- Master Key：`MASTER_KEY` env（base64 解碼後必須為 32 bytes，Zod 校驗）。
-- 每筆資料：獨立 12-byte IV + auth tag，與 ciphertext 一同存於 `LlmApiKey` 三欄（`encryptedKey`、`iv`、`authTag`）。
-- 指紋：SHA-256 前 12 字元，供 UI 顯示以便辨識，**不**外洩原始金鑰。
-- 原始金鑰僅在 `generation.service.ts` 呼叫 LLM 當下解密於記憶體，**永不寫入 log、永不回傳前端**。
-- 一旦 `MASTER_KEY` 外洩，需要重新加密所有 `LlmApiKey` 或要求使用者重新輸入。
-- Managed LLM 金鑰（`LLM_API_KEY`）不經資料庫與 `MASTER_KEY`，只由執行期環境變數注入，僅 `shared/llm/managed-llm.ts` 讀取；設定錯誤與初始化失敗的訊息不含金鑰內容，一樣不得寫入 log 或回傳前端。
+代管金鑰 `LLM_API_KEY` 由兩個後端程序共用的執行期環境注入。錯誤、初始化失敗及使用紀錄只保留安全欄位。
 
 ## Cookie 策略
 
@@ -97,7 +90,7 @@ Managed SDK 錯誤在 Adapter 邊界轉成固定代碼，Fastify、Worker、Bull
 - **秘密管理**：
   - `.env`、`server/.env`、`app/.env` 皆在 `.gitignore`；**不得** commit。
   - 範例值請一律使用 `change-me-*` 占位。
-  - `JWT_*_SECRET` 與 `MASTER_KEY` 請以 `openssl` / `crypto.randomBytes(32)` 產生。
+  - `JWT_*_SECRET` 請以 `openssl` / `crypto.randomBytes(32)` 產生。
 - **前端存儲**：`localStorage` 只寫入主題偏好（key: `theme`）；介面語系固定，不再寫入（舊版留下的 `uiLanguage` 不會被讀取）；任何 token 或 PII 都**不得**寫入。
 
 ## 正式 DB 唯讀稽核
@@ -115,3 +108,48 @@ AI 協作者連正式 DB 只限於唯讀稽核，並逐次取得使用者同意�
 5. **異常即停**：資料異常、權限不足、查詢逾時或連線錯誤時立即停止並回報，不自行修正、不重試加大權限。
 6. **收尾**：稽核完成後關閉連線；稽核不執行 migration，migration 只由合併 `master` 後的部署流程執行。
 7. **時效**：稽核結果只在當日有效；之後新增的帳號不在結果內，發版前須重跑。
+
+
+### BYOK 退役稽核
+
+本次切換的 DBA 操作採 [欄位權限 SQL](../../deploy/byok-audit-role.sql) 及 [唯讀 SQL](../../deploy/byok-audit.sql)。角色建立、每次稽核及收尾都需取得獨立授權。先核對 `pg_hba.conf` 的規則順序。容器本機 socket 必須允許專用無密碼角色，TCP 對其必須拒絕。若一般信任規則在前方，另案核准後將 `host all phase3_audit 0.0.0.0/0 reject` 與 `host all phase3_audit ::/0 reject` 放在會匹配該角色的通用規則前，再驗證 socket 成功、TCP 失敗。既有角色與應用程式連線須保持原策略。
+
+腳本以實際權限判斷，包括 `PUBLIC`、成員角色、table-level 寫入、schema/database CREATE 及欄位授權的越界。PostgreSQL 預設的 `PUBLIC TEMPORARY` 旗標會顯示於輸出，唯讀交易限定在腳本查詢。若業務表的生效 SELECT 或寫入權限高於授權清單，停止稽核。核准後可在 socket 用 `psql -X -w` 配合 `EXPLAIN SELECT "email" FROM public."User"`、`EXPLAIN SELECT "tokenHash" FROM public."RefreshToken"` 及 `EXPLAIN SELECT "encryptedKey", iv, "authTag", "keyFingerprint" FROM public."LlmApiKey"` 驗證拒絕。這些探測只產生查詢計畫或權限錯誤。
+
+批准執行時，從 repo 根目錄以 stdin 傳入 SQL。先用 `umask 077` 建立兩個受控結果路徑並設定 `pre_result` 和 `post_result`。以下 catalog 摘要來自隔離 PostgreSQL 18 的歷史及新版 Schema。正式若有差異，先停止並審查。Post-audit 仍維持所有 writer 暫停。只有已審查的歷史 rollback 筆數可以傳入 `reviewed_rolled_back`。
+
+```bash
+set -euo pipefail
+
+audit() {
+  local args
+  printf -v args ' %q' "$@"
+  ssh anki-deploy "cd ~/deploy && docker compose exec -T postgres psql -Xq -w -U phase3_audit -d anki_sprache$args" < deploy/byok-audit.sql
+}
+
+# 停寫後，Migration 前
+audit -v pre_audit=true -v reference=false -v reviewed_rolled_back=0 \
+  -v key_tables=1 -v settings_columns=2 -v migration_count=20 \
+  -v migration_manifest=2ac452f5e07cc4a8e48bfdc26b80251f \
+  -v expected_dependencies=377e0325498bc277d80c6e3a656d7777 \
+  -v expected_schema=008d35d2ce877ebb644a622cb10fb160 > "$pre_result"
+```
+
+Pre-audit 通過後依部署指南執行備份及 Migration。新版 Server 完成 Migration、維護與停寫仍有效時，在同一個 shell 執行 Post-audit。
+
+```bash
+# Migration 後，業務程序仍停寫
+audit -v pre_audit=false -v reference=false -v reviewed_rolled_back=0 \
+  -v key_tables=0 -v settings_columns=0 -v migration_count=21 \
+  -v migration_manifest=172da6f938f6bb70f9972de10ca8e5a1 \
+  -v expected_dependencies=d41d8cd98f00b204e9800998ecf8427e \
+  -v expected_schema=5fabf29144420fb1c6baa05fc36ee3ab > "$post_result"
+
+awk '/^Q7[ab]$/{print; getline; print}' "$pre_result" > "$pre_result.q7"
+awk '/^Q7[ab]$/{print; getline; print}' "$post_result" > "$post_result.q7"
+test "$(wc -l < "$pre_result.q7")" -eq 4
+test "$(wc -l < "$post_result.q7")" -eq 4
+diff -u "$pre_result.q7" "$post_result.q7"
+```
+
+每個階段的 SSH 必須以 0 結束才可進入下個階段。SQL 對比對失敗會主動回非零，`ON_ERROR_STOP` 負責中止 psql。若消失物件、History、checksum、FK、內建語言、寫入底線或 Q7 聚合不符，維持停寫再調查。小樣本遵守遮蔽規則。關閉連線後，角色撤銷與清理另經核准，以 `REVOKE CONNECT`、`DROP OWNED BY`、`DROP ROLE` 收尾。

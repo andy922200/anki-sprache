@@ -1,7 +1,6 @@
-import type { LlmProvider, PrismaClient } from '@/generated/prisma/client.js'
+import type { LlmProvider } from '@/generated/prisma/client.js'
 import type { AuthorizeLlmAttempt } from './attempt.js'
 import type { LlmUsage } from './errors.js'
-import { decryptSecret } from '@/shared/crypto/aesGcm.js'
 import { createOpenAIAdapter } from './adapters/openai.js'
 import { createAnthropicAdapter } from './adapters/anthropic.js'
 import { createGoogleAdapter } from './adapters/google.js'
@@ -45,22 +44,4 @@ export function buildAdapter(
     case 'GOOGLE':
       return createGoogleAdapter(apiKey, m, authorize)
   }
-}
-
-export async function getAdapterForUser(
-  prisma: PrismaClient,
-  userId: string,
-  provider: LlmProvider,
-  model?: string | null,
-): Promise<LlmAdapter> {
-  const record = await prisma.llmApiKey.findUnique({
-    where: { userId_provider: { userId, provider } },
-  })
-  if (!record) throw new Error(`No API key for provider ${provider}`)
-  const apiKey = decryptSecret({
-    encryptedKey: record.encryptedKey,
-    iv: record.iv,
-    authTag: record.authTag,
-  })
-  return buildAdapter(provider, apiKey, model)
 }

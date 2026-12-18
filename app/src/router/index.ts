@@ -31,11 +31,6 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/pages/SettingsPage.vue'),
   },
   {
-    path: '/settings/api-keys',
-    name: 'api-keys',
-    component: () => import('@/pages/ApiKeysPage.vue'),
-  },
-  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('@/pages/NotFoundPage.vue'),

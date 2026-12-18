@@ -46,11 +46,10 @@ cp app/.env.example app/.env
 
 - `GOOGLE_CLIENT_ID`（Google Cloud Console → OAuth Client，類型 Web application），同一個值也要填進 `app/.env` 的 `VITE_GOOGLE_CLIENT_ID`
 - `JWT_ACCESS_SECRET`、`JWT_REFRESH_SECRET`（以 `openssl rand -base64 48` 產生）
-- `MASTER_KEY`（BYOK 加密主金鑰，以 `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` 產生）
 - `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`、`R2_PUBLIC_URL`（Cloudflare R2，存放 TTS 音檔；本機建議用獨立的 dev bucket，避免污染正式環境）
 - `GOOGLE_TTS_API_KEY`（Google Cloud Text-to-Speech，限制為該 API）
 
-Managed LLM 為選填設定。本機使用 `server/.env`，正式環境使用 Server 與 Worker 共用的 `deploy/app.env`。`LLM_PROVIDER`（`OPENAI`、`ANTHROPIC` 或 `GOOGLE`）、`LLM_MODEL`、`LLM_API_KEY` 及 `LLM_DAILY_REQUEST_LIMIT` 須一起填妥或全部留白。上限為由營運者設定的正整數，每 UTC 日共用一次計數窗口，每次上游嘗試都計入。四項全空白時仍可學習與重用已有素材。既有 BYOK 設定與金鑰管理保留至下一階段。部署切換與 Redis 持久化限制見 [部署指南](./.agents/guides/deployment.md)。
+Managed LLM 為選填設定。本機使用 `server/.env`，正式環境使用 Server 與 Worker 共用的 `deploy/app.env`。`LLM_PROVIDER`（`OPENAI`、`ANTHROPIC` 或 `GOOGLE`）、`LLM_MODEL`、`LLM_API_KEY` 及 `LLM_DAILY_REQUEST_LIMIT` 須一起填妥或全部留白。上限為由營運者設定的正整數，每 UTC 日共用一次計數窗口，每次上游嘗試都計入。四項全空白時仍可學習與重用已有素材。部署切換與 Redis 持久化限制見 [部署指南](./.agents/guides/deployment.md)。
 
 > ⚠️ Google OAuth 本機測試需先把 `http://localhost:5173` 加入 Google Cloud Console 的 **Authorized JavaScript Origins**。
 
@@ -87,7 +86,7 @@ pnpm dev:worker    # BullMQ worker（正式環境務必獨立程序）
 
 ## 🔒 安全設計
 
-Access Token 只存在記憶體、Refresh Token 僅存 httpOnly cookie，使用者的 LLM API Key 以 AES-256-GCM 加密儲存，所有路由皆以 Zod 驗證並由 Redis 後端做 Rate Limit。完整細節請見 [`security.md`](./.agents/guides/security.md)。
+Access Token 只存在記憶體、Refresh Token 僅存 httpOnly cookie，代管 LLM 金鑰由後端執行期環境注入，所有路由皆以 Zod 驗證並由 Redis 後端做 Rate Limit。完整細節請見 [`security.md`](./.agents/guides/security.md)。
 
 ---
 
@@ -127,7 +126,7 @@ Access Token 只存在記憶體、Refresh Token 僅存 httpOnly cookie，使用�
    curl https://anki-api.example.com/health
    ```
 
-`deploy/.env` 放 compose 內插用的 `POSTGRES_PASSWORD` 與 `TUNNEL_TOKEN`；`app.env` 放 `server` / `worker` 的執行期變數（含 R2 與 TTS），欄位請見 [`deploy/app.env.example`](./deploy/app.env.example)。`server` 啟動時會自動執行 `prisma migrate deploy` 與種子腳本（`Language` 表非空時略過）。前端與 API 位於同一個網站（`anki.example.com` 與 `anki-api.example.com`）底下，因此使用 `COOKIE_SAMESITE=lax`，`COOKIE_DOMAIN` 設為 API 主機名稱即可。
+`deploy/.env` 放 compose 內插用的 `POSTGRES_PASSWORD` 與 `TUNNEL_TOKEN`；`app.env` 放 `server` / `worker` 的執行期變數（含 R2 與 TTS），欄位請見 [`deploy/app.env.example`](./deploy/app.env.example)。`server` 啟動時會自動執行 `prisma migrate deploy` 與種子腳本（補齊缺少的內建語言，保留既有列）。前端與 API 位於同一個網站（`anki.example.com` 與 `anki-api.example.com`）底下，因此使用 `COOKIE_SAMESITE=lax`，`COOKIE_DOMAIN` 設為 API 主機名稱即可。
 
 ### 自動佈署（GitHub Actions）
 
@@ -181,7 +180,6 @@ docker compose exec -T postgres pg_restore -U anki -d anki_sprache --clean --if-
 
 ### 注意事項
 
-- `MASTER_KEY` 一旦更換，所有已儲存的使用者 LLM API Key 都會無法解密，搬遷時務必沿用原值。
 - Google TTS 的 API key 若有設定 IP 限制，需加入 VM 的 Static IP。
 - Postgres 18 的映像把資料放在 `/var/lib/postgresql/18/...`，所以 compose 的 volume 掛在 `/var/lib/postgresql`，而不是 `/var/lib/postgresql/data`。
 

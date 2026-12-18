@@ -98,8 +98,6 @@ function setup(
         nativeLanguageCode: 'en-US',
         cefrLevel: 'A2',
         dailyNewCount: 2,
-        preferredLlmProvider: 'GOOGLE',
-        preferredLlmModel: null,
         targetLanguage: { enabled: true, name: 'Portuguese' },
         nativeLanguage: { name: 'English' },
       })),

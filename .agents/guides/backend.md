@@ -6,7 +6,7 @@
 
 ## Fastify 後端
 
-- 路由一律使用 `fastify-type-provider-zod` v6，每個路由有 `schema: { body/params/query/response }`。
+- 路由一律使用 `fastify-type-provider-zod` v7，每個路由有 `schema: { body/params/query/response }`。
 - 例外交給 global `errorHandler`（`shared/plugins/errorHandler.ts`），回應一律為 `{ error, message, issues? }`。
   - 請求 schema 失敗：`hasZodFastifySchemaValidationErrors(error)` → 400 + `issues`（從 `error.validation` 讀）
   - 回應 schema 失敗：`isResponseSerializationError(error)` → 500 + log
@@ -31,7 +31,7 @@
 - **複習寫入**：`POST /reviews` 對 `UserCardState` 一律有條件寫入（`updateMany` 帶讀到的 `reps`，新卡用 `createMany({ skipDuplicates: true })`），寫入筆數為 0 表示另一個請求先到：不寫 `ReviewLog`，回 200 與已存的狀態。晚到的重複請求靠前端送的 `reps`（它顯示該卡時的複習次數）：和資料庫不同**且卡片尚未到期**就同樣不寫入；已到期代表是新的一次複習，照常寫。`reps` 為選填，舊版頁面不送時照舊處理。
 - **BullMQ Queue**：新增佇列於 `shared/plugins/bullmq.plugin.ts` 註冊；生成類任務必搭 Redis 鎖避免同 `userId + date` 重複執行，一律用 `shared/lock/redisLock.ts` 的 `acquireLock()`，不要直接 `SET ... NX` 再 `DEL`：它以隨機 token 當值、工作進行中每 TTL 的三分之一續期（所以 TTL 不必涵蓋 LLM 的最壞耗時，行程當掉後最多一個 TTL 就釋放），`release()` 只刪自己持有的鎖。worker 收到停止訊號後最多等 `SHUTDOWN_DEADLINE_MS`（`shared/process/shutdown.ts`）就結束：Redis 連不上時 BullMQ 的 `close()` 永遠不會完成。超過時間的工作由 BullMQ 當作 stalled 重跑。
 - **LLM 呼叫**：統一透過 `shared/llm/llmClient.ts` 工廠 + `retry.ts` 指數退避，prompt 放 `shared/llm/prompts/`；每次呼叫都必須寫入 `LlmUsageLog`（成功 / 失敗皆是）。回覆已收到卻讀不出來時，失敗紀錄也要帶上該次的 token（供應商照樣計費）；請求本身失敗才沒有 token。
-- **Managed LLM**：內部入口 `shared/llm/managed-llm.ts` 的 `getManagedLlmAdapter()` 使用環境變數指定的單一 Provider、Model 與 API Key，重用既有工廠。每個 Node.js 程序在第一次取用時才建立並共用 Adapter，啟動時僅驗證本地設定。每日、追加、補足和例句使用 Managed LLM。使用者 BYOK 金鑰 CRUD 保留至下一階段。
+- **Managed LLM**：內部入口 `shared/llm/managed-llm.ts` 的 `getManagedLlmAdapter()` 使用環境變數指定的單一 Provider、Model 與 API Key，重用既有工廠。每個 Node.js 程序在第一次取用時才建立並共用 Adapter，啟動時僅驗證本地設定。每日、追加、補足和例句使用 Managed LLM。歷史 `LlmUsageLog` 仍可能包含使用者自備金鑰時期的用量。
 - **回覆格式限制**：`LlmCompletionInput.jsonSchema` 只有 Google 轉接層會送（`responseJsonSchema`），OpenAI / Anthropic 仍靠 prompt。schema 手寫在各 prompt 檔（`CANDIDATE_WORDS_JSON_SCHEMA`、`WORD_ENTRIES_JSON_SCHEMA`、`CARD_ADJUSTMENT_JSON_SCHEMA`），只用 Gemini 文件列出的關鍵字（沒有 `minLength`、`maxLength`），長度與清理仍交給 Zod；解析器視為選填的欄位不放進 `required`。`gender` 要寫成 `type: ['string', 'null']` 並把 `null` 放進 `enum`：用 gemini-2.5-flash 實測，單純的字串 enum 會讓動詞、副詞也被填上性別（`anyOf` 加 `null` 型別也擋不住）。改 Zod schema 時要同步這裡，測試會檢查 enum 與必填欄位。
 - **逾時、重試與輸出**：Adapter 透過 `retryable()` 最多嘗試三次，例句一次。OpenAI／Anthropic 關閉 SDK 重試，Google 限制 SDK 一次派送並關閉自動續接。每次派送先過 Redis UTC 日安全閥。截斷保留回傳的 Usage 並停止該次生成。候選字及例句上限 2048，完整詞條採 `max(2048, 512 + 250 × 字數)`，最多 30 字。逾時預設每次 45 秒，完整詞條每字加 2 秒，例句 25 秒。
 - **Prisma Client 實例化**：Prisma 7 強制使用 driver adapter。**所有** `new PrismaClient()` 呼叫（`prisma.plugin.ts`、`worker.ts`、`prisma/seed.ts`，以及 `scripts/audit-audio.ts`、`scripts/backfill-pt-gender.ts`）都必須傳入 `new PrismaPg({ connectionString: ... })`，且 `DATABASE_URL` 來源是 `prisma.config.ts`（migrate / seed）或 `env.DATABASE_URL`（runtime / 腳本）。
@@ -49,7 +49,7 @@
 ## 啟用與新增語言
 
 - `Language.code` 是多張資料表的外鍵；更名時須同時處理未設外鍵的 `DailyGenerationLog.languageCode`，避免每日生成紀錄與實際語言代碼不一致。語言代碼與變體規則見 [learning.md](./learning.md)。
-- **開關在資料庫**：`Language.enabled`。啟用或停用只要改這個欄位（例：`UPDATE "Language" SET enabled = true WHERE code = 'fr';`），不用改程式碼或重新部署。`prisma/seed.ts` 每次啟動只補缺的語言，**不會**覆蓋既有列的 `enabled`。
+- **開關在資料庫**：`Language.enabled`。啟用或停用只要改這個欄位（例：`UPDATE "Language" SET enabled = true WHERE code = 'fr';`），不用改程式碼或重新部署。`prisma/seed.ts` 每次啟動只補缺的內建語言，**不會**覆蓋既有列的 `enabled`。
 - **停用的效果**：目標語言被停用的使用者，`POST /generate/today`、`POST /generate/more` 回 400 `TARGET_LANGUAGE_DISABLED`；`GET /generate/status` 的 `targetLanguageEnabled` 為 `false`，Dashboard 據此提示並停用生成按鈕。既有卡片仍可複習。設定頁會保留使用者目前的選項並標示「未開放」；只有「改變」目標語言時才要求該語言已啟用。
 - **`Gender` 是語法性別，不是冠詞**：所有語言共用 `MASCULINE` / `FEMININE` / `NEUTER`（德文 `der` / `die` / `das` 對應這三個值），冠詞由 `shared/languages/articles.ts` 依「語言＋性別」查表。
 - **新增一個語言要補**：`shared/llm/prompts/dailyWords.ts` 的 `LEMMA_CONVENTIONS`（去冠詞與性別對應、prompt 規則）、`shared/languages/articles.ts`（顯示與發音的冠詞）、`shared/tts/adapters/google.ts` 的 `VOICE_MAP`，以及 `Language` 資料列。有多種變體的語言要在 `shared/languages/varieties.ts` 指定教哪一種，和語音一致（`pt-PT` 是葡萄牙的葡語）。目前 `de-DE`、`pt-PT`、`fr-FR`、`es-ES` 有冠詞規則；`ja-JP`、`zh-TW`、`en-US` 沒有，也不需要。
@@ -67,10 +67,7 @@
 | GET | `/me` | ✅ | 個人資料 |
 | PATCH | `/me` | ✅ | `displayName`、`timezone` |
 | GET | `/me/settings` | ✅ | 學習偏好 |
-| PATCH | `/me/settings` | ✅ | 目標語言、CEFR、每日新詞數、待複習上限、LLM 偏好、主題；`nativeLanguageCode` 與 `uiLanguage` 只接受固定值 `zh-TW` / `ZH_TW`（其他值回 400，同值相容）。目標語言不可**變更為** `zh-TW`，且變更目標或母語後兩者不得相同（400）；只檢查有變更的欄位，所以已在學中文的舊帳號仍可儲存其他設定。`GET` 的回應不收緊，舊帳號可能仍是 `en-US` / `EN` |
-| GET | `/me/llm-keys` | ✅ | 回傳 masked 指紋 |
-| PUT | `/me/llm-keys/:provider` | ✅ | `provider` ∈ {OPENAI, ANTHROPIC, GOOGLE} |
-| DELETE | `/me/llm-keys/:provider` | ✅ | — |
+| PATCH | `/me/settings` | ✅ | 目標語言、CEFR、每日新詞數、待複習上限與主題。舊版隨表單送出的模型偏好由 Zod 丟棄。裁剪後沒有設定可寫入時回傳當前設定；`nativeLanguageCode` 與 `uiLanguage` 只接受固定值 `zh-TW` / `ZH_TW`（其他值回 400，同值相容）。目標語言不可**變更為** `zh-TW`，且變更目標或母語後兩者不得相同（400）；只檢查有變更的欄位，所以已在學中文的舊帳號仍可儲存其他設定。`GET` 的回應不收緊，舊帳號可能仍是 `en-US` / `EN` |
 | GET | `/languages` | ✅ | 全部語言，已啟用的排前面（`enabled` 欄位區分） |
 | GET | `/cards/today` | ✅ | 今日碰過的卡（當日生成卡組 ∪ 使用者時區當天已複習的卡，無論是否到期）；練習模式用 |
 | GET | `/cards/due` | ✅ | 到期卡，上限為 `UserSettings.maxDueCards`；60 秒 Redis 快取 |

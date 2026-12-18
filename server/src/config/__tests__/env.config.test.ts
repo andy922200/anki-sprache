@@ -6,7 +6,7 @@ const defaults = {
   REDIS_URL: 'redis://127.0.0.1:6379',
   JWT_ACCESS_SECRET: 'change-me-access'.repeat(3),
   JWT_REFRESH_SECRET: 'change-me-refresh'.repeat(3),
-  MASTER_KEY: Buffer.alloc(32, 1).toString('base64'),
+  MASTER_KEY: undefined,
   GOOGLE_CLIENT_ID: 'change-me-client-id',
   R2_ACCOUNT_ID: 'change-me-account',
   R2_ACCESS_KEY_ID: 'change-me-access-key',
@@ -39,6 +39,16 @@ beforeEach(() => {
 })
 
 afterEach(() => vi.unstubAllEnvs())
+
+it.each([undefined, 'change-me-unvalidated-old-value'])(
+  'starts with MASTER_KEY set to %s without exposing it in parsed configuration',
+  async (masterKey) => {
+    stubEnv({ MASTER_KEY: masterKey, ...managed })
+    const env = await loadEnv()
+    expect(env).not.toHaveProperty('MASTER_KEY')
+    expect(env.managedLlm?.model).toBe(managed.LLM_MODEL)
+  },
+)
 
 describe('Managed LLM environment', () => {
   it.each([
@@ -115,8 +125,8 @@ describe('Managed LLM environment', () => {
   ] as const)(
     'still validates existing required fields when Managed LLM is %s',
     async (_case, values) => {
-      stubEnv({ ...values, DATABASE_URL: undefined, MASTER_KEY: 'invalid' })
-      await expect(loadEnv()).rejects.toThrow(/DATABASE_URL[\s\S]*MASTER_KEY/)
+      stubEnv({ ...values, DATABASE_URL: undefined })
+      await expect(loadEnv()).rejects.toThrow(/DATABASE_URL/)
     },
   )
 
