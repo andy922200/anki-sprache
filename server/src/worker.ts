@@ -5,30 +5,20 @@ import pino from 'pino'
 import { PrismaClient } from './generated/prisma/client.js'
 import { env, isDev } from './config/env.config.js'
 import { closeWithin, SHUTDOWN_DEADLINE_MS } from './shared/process/shutdown.js'
-import { JOB_DEFAULTS, QUEUE_NAMES } from './shared/plugins/bullmq.plugin.js'
+import { QUEUE_NAMES } from './shared/plugins/bullmq.plugin.js'
+import { LlmRequestError } from './shared/llm/errors.js'
+import { closeManagedRequestLimit } from './shared/llm/managed-request-limit.js'
+import type { GenerationJobData } from './modules/generation/generation.jobs.js'
 import {
-  isAutomaticRetryPending,
+  GenerationConflictError,
   NO_NEW_WORDS_TTL_SECONDS,
   NoNewWordsError,
-  fanOutDailyGeneration,
   generateForUser,
   generateAdditionalForUser,
   noNewWordsKey,
   recordShortStreak,
-  scheduleDailyFanout,
-  type GenerateForUserInput,
 } from './modules/generation/generation.service.js'
 import { deleteExpiredRefreshTokens } from './modules/auth/auth.service.js'
-
-interface GenerationJobData {
-  userId: string
-  generationDate: string
-  /** Queued by the daily fan-out rather than by a person. */
-  automatic?: boolean
-  mode?: 'DAILY' | 'ADDITIONAL'
-  count?: number
-  replace?: boolean
-}
 
 const log = pino({
   level: env.LOG_LEVEL,
@@ -37,122 +27,146 @@ const log = pino({
     : undefined,
 })
 
+async function runGenerationJob(job: Job<GenerationJobData>, prisma: PrismaClient, redis: Redis) {
+  if (
+    job.data.automatic === true ||
+    (job.data.mode !== 'ADDITIONAL' && typeof job.data.replace !== 'boolean' && !job.data.context)
+  ) {
+    throw new UnrecoverableError('LEGACY_GENERATION_RETIRED')
+  }
+
+  const { userId, replace, count, mode } = job.data
+  const generationDate = new Date(job.data.generationDate)
+  if (!Number.isFinite(generationDate.getTime()))
+    throw new UnrecoverableError('GENERATION_CONTEXT_CHANGED')
+
+  try {
+    let context = job.data.context
+    if (!context) {
+      // A legacy Force/append already picked up by an old worker has no snapshot to
+      // prove whether it committed. Keep its record and let the user request it anew.
+      if ((replace || mode === 'ADDITIONAL') && job.attemptsStarted > 1) {
+        throw new GenerationConflictError()
+      }
+      const settings = await prisma.userSettings.findUniqueOrThrow({ where: { userId } })
+      const deck = await prisma.dailyGenerationLog.findUnique({
+        where: {
+          userId_generationDate_languageCode: {
+            userId,
+            generationDate,
+            languageCode: settings.targetLanguageCode,
+          },
+        },
+        select: { id: true, cardIds: true },
+      })
+      context = {
+        languageCode: settings.targetLanguageCode,
+        cefrLevel: settings.cefrLevel,
+        nativeLanguageCode: settings.nativeLanguageCode,
+        baseDeck: deck,
+        resultLogId: `gen-${job.id}`,
+      }
+      await job.updateData({ ...job.data, context })
+    }
+    const result =
+      mode === 'ADDITIONAL'
+        ? await generateAdditionalForUser(prisma, redis, {
+            userId,
+            generationDate,
+            count: count ?? 5,
+            context,
+          })
+        : await generateForUser(prisma, redis, { userId, generationDate, replace, context })
+
+    if (result.short !== undefined && !result.replayed)
+      await recordShortStreak(redis, userId, result.short)
+    log.info(
+      { jobId: job.id, createdNew: result.createdNew, reusedExisting: result.reusedExisting },
+      'user-generation job completed',
+    )
+    return result
+  } catch (err) {
+    if (err instanceof LlmRequestError) {
+      log.warn(
+        { jobId: job.id, code: err.code, statusCode: err.statusCode },
+        'Managed LLM could not complete generation',
+      )
+      throw new UnrecoverableError(err.code)
+    }
+    if (err instanceof GenerationConflictError) throw new UnrecoverableError(err.message)
+    if (err instanceof NoNewWordsError) {
+      try {
+        await recordShortStreak(redis, userId, true)
+        await redis.set(
+          noNewWordsKey(userId),
+          JSON.stringify(err.rejectedLemmas),
+          'EX',
+          NO_NEW_WORDS_TTL_SECONDS,
+        )
+      } catch {
+        log.warn({ jobId: job.id }, 'Could not record generation hints')
+      }
+      throw new UnrecoverableError('NO_NEW_WORDS')
+    }
+    // BullMQ stores the thrown message and stack. Keep raw dependency errors at this boundary.
+    throw new Error('GENERATION_FAILED')
+  }
+}
+
 async function main() {
   const adapter = new PrismaPg({ connectionString: env.DATABASE_URL })
   const prisma = new PrismaClient({ adapter })
   await prisma.$connect()
   const redis = new Redis(env.REDIS_URL, { maxRetriesPerRequest: null })
   const connection = { url: env.REDIS_URL }
+  redis.on('error', () => log.error('Worker Redis connection error'))
 
-  const userGenerationQueue = new Queue(QUEUE_NAMES.userGeneration, {
-    connection,
-    defaultJobOptions: JOB_DEFAULTS.userGeneration,
-  })
-
-  // Stored on a short deck too, so the UI can offer a top-up that skips these lemmas.
-  async function rememberRejected(userId: string, lemmas: string[] = []) {
-    if (!lemmas.length) return
-    await redis.set(noNewWordsKey(userId), JSON.stringify(lemmas), 'EX', NO_NEW_WORDS_TTL_SECONDS)
+  const legacy = new Queue('daily-fanout', { connection })
+  legacy.on('error', () => log.error('Legacy fan-out queue connection error'))
+  try {
+    await legacy.removeJobScheduler('daily-fanout')
+  } finally {
+    await legacy.close()
   }
 
-  async function trackShortStreak(userId: string, short: boolean | undefined) {
-    if (short !== undefined) await recordShortStreak(redis, userId, short)
-  }
-
-  async function runGenerationJob(job: Job<GenerationJobData>) {
-    const date = new Date(job.data.generationDate)
-    if (job.data.mode === 'ADDITIONAL') {
-      log.info(
-        { jobId: job.id, userId: job.data.userId, count: job.data.count },
-        'generateAdditionalForUser: start',
-      )
-      const result = await generateAdditionalForUser(prisma, redis, {
-        userId: job.data.userId,
-        generationDate: date,
-        count: job.data.count ?? 5,
-      })
-      log.info({ jobId: job.id, ...result }, 'generateAdditionalForUser: done')
-      await rememberRejected(job.data.userId, result.rejectedLemmas)
-      await trackShortStreak(job.data.userId, result.short)
-      return result
-    }
-    const input: GenerateForUserInput = {
-      userId: job.data.userId,
-      generationDate: date,
-      replace: job.data.replace,
-    }
-    log.info({ jobId: job.id, userId: input.userId }, 'generateForUser: start')
-    const result = await generateForUser(prisma, redis, input)
-    log.info({ jobId: job.id, ...result }, 'generateForUser: done')
-    await rememberRejected(input.userId, result.rejectedLemmas)
-    await trackShortStreak(input.userId, result.short)
-    return result
-  }
+  const cleanupQueue = new Queue(QUEUE_NAMES.refreshTokenCleanup, { connection })
+  cleanupQueue.on('error', () => log.error('Refresh token cleanup queue connection error'))
+  await cleanupQueue.upsertJobScheduler(
+    'refresh-token-cleanup',
+    { pattern: '0 * * * *' },
+    {
+      name: 'deleteExpiredRefreshTokens',
+      opts: { attempts: 2, removeOnComplete: { count: 100 }, removeOnFail: { count: 200 } },
+    },
+  )
 
   const userGenerationWorker = new Worker<GenerationJobData>(
     QUEUE_NAMES.userGeneration,
-    async (job: Job<GenerationJobData>) => {
-      try {
-        return await runGenerationJob(job)
-      } catch (err) {
-        if (!(err instanceof NoNewWordsError)) throw err
-        // A daily job nobody is watching tries again later, now with the refused words
-        // remembered for its prompt; only its last failure is reported like a click's.
-        if (isAutomaticRetryPending(job)) throw err
-        log.warn(
-          { jobId: job.id, userId: job.data.userId, rejectedLemmas: err.rejectedLemmas },
-          'generation: LLM returned only words the user already has',
-        )
-        await recordShortStreak(redis, job.data.userId, true)
-        await redis.set(
-          noNewWordsKey(job.data.userId),
-          JSON.stringify(err.rejectedLemmas),
-          'EX',
-          NO_NEW_WORDS_TTL_SECONDS,
-        )
-        // Retrying would just ask the same LLM again; the user decides whether to try once more.
-        throw new UnrecoverableError(err.message)
-      }
-    },
+    (job) => runGenerationJob(job, prisma, redis),
     { connection, concurrency: 4 },
   )
+  userGenerationWorker.on('failed', (job) =>
+    log.error({ jobId: job?.id }, 'User generation job failed'),
+  )
+  userGenerationWorker.on('error', () => log.error('User generation worker error'))
 
-  // Scheduled before its worker starts, so a left-over schedule is gone before it can run.
-  const fanoutQueue = new Queue(QUEUE_NAMES.dailyFanout, {
-    connection,
-    defaultJobOptions: JOB_DEFAULTS.dailyFanout,
-  })
-  await scheduleDailyFanout(fanoutQueue)
-
-  const fanoutWorker = new Worker(
-    QUEUE_NAMES.dailyFanout,
+  const cleanupWorker = new Worker(
+    QUEUE_NAMES.refreshTokenCleanup,
     async () => {
-      const enqueued = await fanOutDailyGeneration(prisma, userGenerationQueue, new Date())
-      // Housekeeping rides on this hourly run; failing it must not repeat the fan-out.
-      const expiredTokens = await deleteExpiredRefreshTokens(prisma, new Date()).catch((err) => {
-        log.error({ err }, 'dailyFanout: could not delete expired refresh tokens')
-        return 0
-      })
-      log.info({ enqueued, expiredTokens }, 'dailyFanout: done')
-      return { enqueued }
+      try {
+        const expiredTokens = await deleteExpiredRefreshTokens(prisma, new Date())
+        log.info({ expiredTokens }, 'Expired refresh tokens deleted')
+        return { expiredTokens }
+      } catch {
+        throw new Error('REFRESH_TOKEN_CLEANUP_FAILED')
+      }
     },
     { connection, concurrency: 1 },
   )
-
-  userGenerationWorker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'user-generation job failed')
-  })
-  fanoutWorker.on('failed', (job, err) => {
-    log.error({ jobId: job?.id, err }, 'daily-fanout job failed')
-  })
-
-  // Connection errors (e.g. Redis down) reach nobody unless someone listens.
-  redis.on('error', (err) => log.error({ err }, 'redis error'))
-  userGenerationWorker.on('error', (err) => log.error({ err }, 'user-generation worker error'))
-  fanoutWorker.on('error', (err) => log.error({ err }, 'daily-fanout worker error'))
-  userGenerationQueue.on('error', (err) => log.error({ err }, 'user-generation queue error'))
-  fanoutQueue.on('error', (err) => log.error({ err }, 'daily-fanout queue error'))
-
+  cleanupWorker.on('failed', (job) =>
+    log.error({ jobId: job?.id }, 'Refresh token cleanup job failed'),
+  )
+  cleanupWorker.on('error', () => log.error('Refresh token cleanup worker error'))
   log.info('Workers started')
 
   for (const sig of ['SIGINT', 'SIGTERM'] as const) {
@@ -162,22 +176,22 @@ async function main() {
         async () => {
           await Promise.all([
             userGenerationWorker.close(),
-            fanoutWorker.close(),
-            userGenerationQueue.close(),
-            fanoutQueue.close(),
+            cleanupWorker.close(),
+            cleanupQueue.close(),
           ])
+          closeManagedRequestLimit()
           await prisma.$disconnect()
           await redis.quit()
         },
         SHUTDOWN_DEADLINE_MS,
-        (err) => log.error({ err }, 'shutdown did not finish cleanly'),
+        () => log.error('Worker shutdown did not finish cleanly'),
       )
       process.exit(exitCode)
     })
   }
 }
 
-main().catch((err) => {
-  console.error('Worker failed to start', err)
+main().catch(() => {
+  console.error('Worker failed to start')
   process.exit(1)
 })

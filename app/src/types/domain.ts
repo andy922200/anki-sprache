@@ -101,4 +101,13 @@ export interface GenerationStatusDto {
   topUpsLeft: number
   suggestHigherLevel: boolean
   targetLanguageEnabled: boolean
+  deckVersion?: string
+  job?: {
+    state: 'pending' | 'completed' | 'failed' | 'expired'
+    short?: boolean
+    retainedDeck?: boolean
+    unavailable?: boolean
+    cardIds?: string[]
+    rejectedLemmas?: string[]
+  }
 }

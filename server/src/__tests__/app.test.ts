@@ -150,6 +150,7 @@ describe('API docs', () => {
     ])
     expect(paths['/generate/today'].post.parameters).toEqual([
       expect.objectContaining({ in: 'query', name: 'force', schema: { type: 'string' } }),
+      expect.objectContaining({ in: 'query', name: 'deckVersion', required: false }),
     ])
   })
 

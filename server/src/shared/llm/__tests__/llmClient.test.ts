@@ -10,6 +10,7 @@ vi.mock('@/config/env.config.js', () => ({
       provider: 'GOOGLE',
       model: 'change-me-managed-model',
       apiKey: 'change-me-managed-key',
+      dailyRequestLimit: 10,
     },
   },
 }))

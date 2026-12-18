@@ -10,6 +10,12 @@ type GenerationJob = {
     replace?: boolean
     mode?: 'ADDITIONAL'
     count?: number
+    context?: {
+      languageCode: string
+      cefrLevel: string
+      nativeLanguageCode: string
+      baseDeck: null
+    }
   }
 }
 
@@ -26,8 +32,8 @@ const { env, mocks } = vi.hoisted(() => ({
     registerWorker: vi.fn<(name: string, processor: Processor) => void>(),
     generateForUser: vi.fn(async () => ({ cardIds: ['daily-card'] })),
     generateAdditionalForUser: vi.fn(async () => ({ cardIds: ['extra-card'] })),
-    scheduleDailyFanout: vi.fn(),
-    fanOutDailyGeneration: vi.fn(async () => 1),
+    upsertJobScheduler: vi.fn(),
+    removeJobScheduler: vi.fn(),
     deleteExpiredRefreshTokens: vi.fn(async () => 0),
     getManagedLlmAdapter: vi.fn(() => {
       throw new Error('unexpected Managed LLM call')
@@ -51,6 +57,9 @@ vi.mock('ioredis', () => ({
 vi.mock('bullmq', () => ({
   Queue: class {
     on = vi.fn()
+    close = vi.fn()
+    upsertJobScheduler = mocks.upsertJobScheduler
+    removeJobScheduler = mocks.removeJobScheduler
   },
   Worker: class {
     on = vi.fn()
@@ -66,8 +75,7 @@ vi.mock('@/modules/auth/auth.service.js', () => ({
 vi.mock('@/modules/generation/generation.service.js', () => ({
   generateForUser: mocks.generateForUser,
   generateAdditionalForUser: mocks.generateAdditionalForUser,
-  scheduleDailyFanout: mocks.scheduleDailyFanout,
-  fanOutDailyGeneration: mocks.fanOutDailyGeneration,
+  GenerationConflictError: class extends Error {},
   NoNewWordsError: class extends Error {},
 }))
 
@@ -82,6 +90,7 @@ it.each([false, true])('keeps worker job dispatch (Managed configured: %s)', asy
       provider: 'OPENAI',
       model: 'change-me-managed-model',
       apiKey: 'change-me-managed-key',
+      dailyRequestLimit: 10,
     }
   vi.resetModules()
   const signals = ['SIGINT', 'SIGTERM'] as const
@@ -94,29 +103,51 @@ it.each([false, true])('keeps worker job dispatch (Managed configured: %s)', asy
 
     const workers = new Map(mocks.registerWorker.mock.calls)
     const run = workers.get('user-generation')!
-    const fanout = workers.get('daily-fanout')!
+    const cleanup = workers.get('refresh-token-cleanup')!
     expect(run).toBeTypeOf('function')
-    expect(fanout).toBeTypeOf('function')
+    expect(cleanup).toBeTypeOf('function')
+    expect(workers.has('daily-fanout')).toBe(false)
+    expect(mocks.removeJobScheduler).toHaveBeenCalledWith('daily-fanout')
+    expect(mocks.upsertJobScheduler).toHaveBeenCalledWith(
+      'refresh-token-cleanup',
+      { pattern: '0 * * * *' },
+      expect.objectContaining({ name: 'deleteExpiredRefreshTokens' }),
+    )
 
     const generationDate = '2026-12-17T00:00:00.000Z'
-    await expect(run({ data: { userId: 'u1', generationDate, automatic: true } })).resolves.toEqual(
-      { cardIds: ['daily-card'] },
+    const context = {
+      languageCode: 'de-DE',
+      cefrLevel: 'A1',
+      nativeLanguageCode: 'zh-TW',
+      baseDeck: null,
+    } as const
+    await expect(run({ data: { userId: 'u1', generationDate, automatic: true } })).rejects.toThrow(
+      'LEGACY_GENERATION_RETIRED',
     )
-    await expect(run({ data: { userId: 'u1', generationDate, replace: true } })).resolves.toEqual({
-      cardIds: ['daily-card'],
-    })
+    await expect(run({ data: { userId: 'u1', generationDate } })).rejects.toThrow(
+      'LEGACY_GENERATION_RETIRED',
+    )
+    expect(mocks.generateForUser).not.toHaveBeenCalled()
     await expect(
-      run({ data: { userId: 'u1', generationDate, mode: 'ADDITIONAL', count: 2 } }),
+      run({ data: { userId: 'u1', generationDate, replace: false, context } }),
+    ).resolves.toEqual({ cardIds: ['daily-card'] })
+    await expect(
+      run({ data: { userId: 'u1', generationDate, replace: true, context } }),
+    ).resolves.toEqual({ cardIds: ['daily-card'] })
+    await expect(
+      run({ data: { userId: 'u1', generationDate, mode: 'ADDITIONAL', count: 2, context } }),
     ).resolves.toEqual({ cardIds: ['extra-card'] })
-    await expect(fanout({ data: { userId: 'u1', generationDate } })).resolves.toEqual({
-      enqueued: 1,
+    await expect(cleanup({ data: { userId: 'u1', generationDate } })).resolves.toEqual({
+      expiredTokens: 0,
     })
 
+    expect(mocks.deleteExpiredRefreshTokens).toHaveBeenCalledOnce()
     expect(mocks.generateForUser).toHaveBeenCalledTimes(2)
     expect(mocks.generateForUser).toHaveBeenLastCalledWith(expect.anything(), expect.anything(), {
       userId: 'u1',
       generationDate: new Date(generationDate),
       replace: true,
+      context,
     })
     expect(mocks.generateAdditionalForUser).toHaveBeenCalledWith(
       expect.anything(),
@@ -125,8 +156,16 @@ it.each([false, true])('keeps worker job dispatch (Managed configured: %s)', asy
         userId: 'u1',
         generationDate: new Date(generationDate),
         count: 2,
+        context,
       },
     )
+    mocks.generateForUser.mockRejectedValueOnce(new Error('change-me-sdk-key'))
+    const failure = await run({
+      data: { userId: 'u1', generationDate, replace: false, context },
+    }).catch((err: Error) => err)
+    expect(failure).toBeInstanceOf(Error)
+    expect(String(failure)).toBe('Error: GENERATION_FAILED')
+    if (failure instanceof Error) expect(failure.stack).not.toContain('change-me-sdk-key')
     expect(mocks.getManagedLlmAdapter).not.toHaveBeenCalled()
   } finally {
     for (const [index, signal] of signals.entries()) {

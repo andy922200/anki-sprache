@@ -61,7 +61,8 @@ describe('Anthropic adapter', () => {
     )
 
     await expect(adapter().complete({ system: 'sys', user: 'usr' })).rejects.toMatchObject({
-      status: 401,
+      statusCode: 424,
+      code: 'LLM_API_KEY_INVALID',
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
@@ -121,7 +122,8 @@ describe('Anthropic adapter', () => {
       fetchMock.mockImplementation(async () => unavailable())
 
       const done = expect(adapter().complete({ system: 's', user: 'u' })).rejects.toMatchObject({
-        status: 503,
+        statusCode: 424,
+        code: 'LLM_UPSTREAM_ERROR',
       })
       await vi.runAllTimersAsync()
       await done
@@ -134,7 +136,7 @@ describe('Anthropic adapter', () => {
 
       await expect(
         adapter().complete({ system: 's', user: 'u', attempts: 1 }),
-      ).rejects.toMatchObject({ status: 503 })
+      ).rejects.toMatchObject({ statusCode: 424, code: 'LLM_UPSTREAM_ERROR' })
 
       expect(fetchMock).toHaveBeenCalledTimes(1)
     })

@@ -17,12 +17,14 @@ const defaults = {
   LLM_PROVIDER: undefined,
   LLM_MODEL: undefined,
   LLM_API_KEY: undefined,
+  LLM_DAILY_REQUEST_LIMIT: undefined,
 }
 
 const managed = {
   LLM_PROVIDER: 'OPENAI',
   LLM_MODEL: 'change-me-model',
   LLM_API_KEY: 'change-me-managed-key',
+  LLM_DAILY_REQUEST_LIMIT: '10',
 }
 
 function stubEnv(values: Partial<Record<keyof typeof defaults, string | undefined>>) {
@@ -57,11 +59,13 @@ describe('Managed LLM environment', () => {
         LLM_PROVIDER: ` ${provider} `,
         LLM_MODEL: ` ${managed.LLM_MODEL} `,
         LLM_API_KEY: ` ${managed.LLM_API_KEY} `,
+        LLM_DAILY_REQUEST_LIMIT: ` ${managed.LLM_DAILY_REQUEST_LIMIT} `,
       })
       expect((await loadEnv()).managedLlm).toEqual({
         provider,
         model: managed.LLM_MODEL,
         apiKey: managed.LLM_API_KEY,
+        dailyRequestLimit: 10,
       })
     },
   )
@@ -70,6 +74,8 @@ describe('Managed LLM environment', () => {
     ['provider only', { LLM_PROVIDER: managed.LLM_PROVIDER }],
     ['model only', { LLM_MODEL: managed.LLM_MODEL }],
     ['key only', { LLM_API_KEY: managed.LLM_API_KEY }],
+    ['limit only', { LLM_DAILY_REQUEST_LIMIT: '10' }],
+    ['missing limit', { ...managed, LLM_DAILY_REQUEST_LIMIT: undefined }],
     ['provider and model', { ...managed, LLM_API_KEY: undefined }],
     ['provider and key', { ...managed, LLM_MODEL: undefined }],
     ['model and key', { ...managed, LLM_PROVIDER: undefined }],
@@ -78,9 +84,19 @@ describe('Managed LLM environment', () => {
   ] as const)('rejects incomplete settings (%s)', async (_case, values) => {
     stubEnv(values)
     await expect(loadEnv()).rejects.toThrow(
-      /LLM_PROVIDER, LLM_MODEL and LLM_API_KEY must be set together/,
+      /LLM_PROVIDER, LLM_MODEL, LLM_API_KEY and LLM_DAILY_REQUEST_LIMIT must be set together/,
     )
   })
+
+  it.each(['0', '-2', '1.5', 'abc', '1e2', '2147483648', '99999999999999999999'])(
+    'rejects unsafe daily limit %s',
+    async (limit) => {
+      stubEnv({ ...managed, LLM_DAILY_REQUEST_LIMIT: limit })
+      const error = await loadEnv().catch((err: unknown) => err)
+      expect(String(error)).toContain('LLM_DAILY_REQUEST_LIMIT')
+      expect(String(error)).not.toContain(managed.LLM_API_KEY)
+    },
+  )
 
   it('rejects an invalid provider without echoing input or secrets', async () => {
     stubEnv({ ...managed, LLM_PROVIDER: 'change-me-invalid-provider' })
@@ -109,7 +125,9 @@ describe('Managed LLM environment', () => {
     const error = await loadEnv().catch((err: unknown) => err)
 
     expect(String(error)).toContain('DATABASE_URL')
-    expect(String(error)).toContain('LLM_PROVIDER, LLM_MODEL and LLM_API_KEY must be set together')
+    expect(String(error)).toContain(
+      'LLM_PROVIDER, LLM_MODEL, LLM_API_KEY and LLM_DAILY_REQUEST_LIMIT must be set together',
+    )
     expect(String(error)).not.toContain(managed.LLM_API_KEY)
     expect(JSON.stringify(error)).not.toContain(managed.LLM_API_KEY)
   })

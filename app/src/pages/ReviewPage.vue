@@ -3,7 +3,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { toastRequestError } from '@/composables/useAxios'
-import { useCardsStore } from '@/stores/cards.store'
+import { DISTRACTOR_COUNT, useCardsStore } from '@/stores/cards.store'
 import { useUiStore } from '@/stores/ui.store'
 import type { FsrsRating, ReviewMode } from '@/types/domain'
 import FlipCard from '@/components/cards/FlipCard.vue'
@@ -63,7 +63,7 @@ async function start() {
     return
   }
   if (hasLeft) return
-  await cards.prepareCurrent(isChoice.value)
+  await cards.prepareCurrent()
   if (hasLeft) return
   startedAt.value = Date.now()
   window.addEventListener('keydown', onKey)
@@ -78,12 +78,6 @@ onUnmounted(() => {
 })
 
 const blocked = computed(() => cards.ensuring || !!cards.llmErrorKey)
-const needsSetup = computed(
-  () =>
-    cards.llmErrorKey === 'errors.llmProviderNotSet' ||
-    cards.llmErrorKey === 'errors.llmApiKeyMissing',
-)
-
 async function rate(rating: FsrsRating) {
   if (isSaving || !cards.CURRENT || blocked.value) return
   isSaving = true
@@ -91,10 +85,10 @@ async function rate(rating: FsrsRating) {
   // Idle past the limit (or a clock moved backwards) means the time is unreliable.
   const durationMs = elapsed < 0 || elapsed > MAX_REVIEW_DURATION_MS ? null : elapsed
   try {
-    await cards.submitReview(rating, mode.value, durationMs)
+    await cards.submitReview(rating, activeMode.value, durationMs)
     if (hasLeft) return
     lastChoiceCorrect.value = null
-    await cards.prepareCurrent(isChoice.value)
+    await cards.prepareCurrent()
     startedAt.value = Date.now()
   } catch {
     ui.toast('error', t('review.saveFailed'))
@@ -109,13 +103,13 @@ function onChoose(correct: boolean) {
 
 async function retry() {
   lastChoiceCorrect.value = null
-  await cards.retryLlm(isChoice.value)
+  await cards.retryLlm()
   startedAt.value = Date.now()
 }
 
 function onKey(e: KeyboardEvent) {
   if (e.repeat || blocked.value) return
-  if (mode.value === 'FLIP' || lastChoiceCorrect.value !== null) {
+  if (activeMode.value === 'FLIP' || lastChoiceCorrect.value !== null) {
     if (e.key === '1') rate('AGAIN')
     if (e.key === '2') rate('HARD')
     if (e.key === '3') rate('GOOD')
@@ -130,6 +124,18 @@ function onKey(e: KeyboardEvent) {
 const distractors = computed(() =>
   cards.queue.filter((c) => c.id !== cards.CURRENT?.id && c.translation).slice(0, 8),
 )
+const activeMode = computed<ReviewMode>(() =>
+  isChoice.value && cards.CURRENT?.translation && distractors.value.length >= DISTRACTOR_COUNT
+    ? 'MULTIPLE_CHOICE'
+    : 'FLIP',
+)
+
+async function skip(): Promise<void> {
+  cards.skipCurrent()
+  lastChoiceCorrect.value = null
+  await cards.prepareCurrent()
+  startedAt.value = Date.now()
+}
 </script>
 
 <template>
@@ -151,10 +157,8 @@ const distractors = computed(() =>
     >
       <p class="text-ink-muted">{{ t(cards.llmErrorKey, { provider: '' }) }}</p>
       <div class="flex gap-2">
-        <AppButton v-if="needsSetup" @click="router.push({ name: 'settings' })">
-          {{ t('review.goSettings') }}
-        </AppButton>
-        <AppButton v-else @click="retry">{{ t('review.retry') }}</AppButton>
+        <AppButton @click="retry">{{ t('review.retry') }}</AppButton>
+        <AppButton variant="secondary" @click="skip">{{ t('review.skipCard') }}</AppButton>
         <AppButton variant="secondary" @click="router.push({ name: 'dashboard' })">
           {{ t('review.backDashboard') }}
         </AppButton>
@@ -173,9 +177,9 @@ const distractors = computed(() =>
         </span>
         {{ t('review.remaining', { count: cards.REMAINING }) }}
       </p>
-      <FlipCard v-if="mode === 'FLIP'" ref="flipCardRef" :card="cards.CURRENT" />
+      <FlipCard v-if="activeMode === 'FLIP'" ref="flipCardRef" :card="cards.CURRENT" />
       <MultipleChoice v-else :card="cards.CURRENT" :distractors="distractors" @choose="onChoose" />
-      <RatingButtons v-if="mode === 'FLIP' || lastChoiceCorrect !== null" @rate="rate" />
+      <RatingButtons v-if="activeMode === 'FLIP' || lastChoiceCorrect !== null" @rate="rate" />
     </div>
     <div v-else class="flex flex-col items-center gap-3 text-center">
       <h2 class="text-xl font-semibold">{{ t('review.allDone') }}</h2>

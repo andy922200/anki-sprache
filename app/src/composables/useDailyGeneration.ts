@@ -24,6 +24,7 @@ interface Shortfall {
 type PollResult =
   | { kind: 'finished'; status: GenerationStatusDto }
   | { kind: 'noNewWords'; words: string[] }
+  | { kind: 'failed' }
   | { kind: 'timedOut'; lastError: string | null }
 
 interface UseDailyGenerationOptions {
@@ -37,6 +38,19 @@ interface UseDailyGenerationResult {
   generateMore: (count: number, fillShortfall?: boolean) => Promise<void>
 }
 
+// A 409 for this message means the user's own job is already queued or running. It carries no
+// job ID, so the caller follows it through the same status polling instead of posting again.
+function joinRunningJob(err: unknown): { status: 'queued'; jobId: undefined } {
+  if (
+    axios.isAxiosError(err) &&
+    err.response?.status === 409 &&
+    err.response.data?.message === 'GENERATION_IN_PROGRESS'
+  ) {
+    return { status: 'queued', jobId: undefined }
+  }
+  throw err
+}
+
 function parseNoNewWords(lastError: string | null): string[] | null {
   if (!lastError?.startsWith(NO_NEW_WORDS_PREFIX)) return null
   return lastError.slice(NO_NEW_WORDS_PREFIX.length).split(',').filter(Boolean)
@@ -45,12 +59,20 @@ function parseNoNewWords(lastError: string | null): string[] | null {
 // lastError can fire transiently while BullMQ retries the job, so any error other
 // than NO_NEW_WORDS does not stop the polling.
 async function pollStatus(
+  jobId: string | undefined,
   isFinished: (status: GenerationStatusDto) => boolean,
 ): Promise<PollResult> {
   let lastError: string | null = null
   for (let i = 0; i < POLL_MAX_ATTEMPTS; i++) {
     await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
-    const status = await generationApi.getStatus()
+    const status = await generationApi.getStatus(undefined, jobId)
+    if (status.job?.state === 'completed') return { kind: 'finished', status }
+    if (status.job?.state === 'failed') {
+      if (status.lastError === 'NO_NEW_WORDS')
+        return { kind: 'noNewWords', words: status.job.rejectedLemmas ?? [] }
+      return { kind: 'failed' }
+    }
+    if (status.job?.state === 'pending') continue
     if (isFinished(status)) return { kind: 'finished', status }
     const words = parseNoNewWords(status.lastError)
     if (words) return { kind: 'noNewWords', words }
@@ -92,6 +114,7 @@ export function useDailyGeneration({
   }
 
   async function generate(force = false): Promise<void> {
+    if (busy.value) return
     if (force) {
       const ok = window.confirm(
         t('dashboard.regenerateConfirm', { count: settings.settings?.dailyNewCount ?? 5 }),
@@ -108,67 +131,68 @@ export function useDailyGeneration({
       s.done && (!force || s.cardIds.some((id) => !oldCardIds.includes(id)))
     ui.beginBusy(t(force ? 'generation.regenerating' : 'generation.generating'))
     try {
-      const res = await generationApi.generateToday({ force })
+      const res = await generationApi
+        .generateToday(
+          force && status.value?.deckVersion
+            ? { force, deckVersion: status.value.deckVersion }
+            : { force },
+        )
+        .catch(joinRunningJob)
       if (res.status === 'already-done') {
         ui.toast('info', t('dashboard.deckAlreadySet'))
       } else {
         // `done: true` means DailyGenerationLog was committed — the
         // authoritative signal that cards exist.
-        const result = await pollStatus(isReady)
+        const result = await pollStatus(res.jobId, isReady)
         if (result.kind === 'finished') {
           const { cardIds, lastError, topUpsLeft } = result.status
-          ui.toast('success', t('dashboard.generated', { count: cardIds.length }))
+          if (result.status.job?.retainedDeck) {
+            ui.toast('info', t('dashboard.retainedDeck'))
+          } else if (result.status.job?.unavailable) {
+            ui.toast('info', t('dashboard.partialUnavailable', { count: cardIds.length }))
+          } else ui.toast('success', t('dashboard.generated', { count: cardIds.length }))
           const target = settings.settings?.dailyNewCount ?? 0
-          if (cardIds.length < target) {
+          if (
+            !result.status.job?.retainedDeck &&
+            !result.status.job?.unavailable &&
+            cardIds.length < target
+          ) {
             shortfall = {
               got: cardIds.length,
               target,
-              words: parseNoNewWords(lastError) ?? [],
+              words: result.status.job?.rejectedLemmas ?? parseNoNewWords(lastError) ?? [],
               topUpsLeft,
             }
           }
         } else if (result.kind === 'noNewWords') {
           // Asked about after the busy overlay is gone, below.
           alreadyHadWords = result.words
-        } else if (result.lastError) {
-          ui.toast('error', t('dashboard.generationFailed', { error: result.lastError }))
+        } else if (result.kind === 'failed' || result.lastError) {
+          ui.toast('error', t('errors.materialUnavailable'))
         } else {
           ui.toast('info', t('dashboard.generationStillRunning'))
         }
       }
       await refresh()
     } catch (err) {
-      console.error('Generation error:', err)
       if (axios.isAxiosError(err)) {
         const httpStatus = err.response?.status
         const msg = String(err.response?.data?.message ?? '')
         if (requestErrorKey(err)) {
           // The axios interceptor has already toasted a 429, a 5xx or a lost network.
-        } else if (httpStatus === 400 && msg.startsWith('LLM_PROVIDER_NOT_SET')) {
-          ui.toast('error', t('dashboard.pickProvider'))
-        } else if (httpStatus === 400 && msg.startsWith('LLM_API_KEY_MISSING')) {
-          ui.toast('error', t('dashboard.addKey'))
         } else if (httpStatus === 400 && msg.startsWith('TARGET_LANGUAGE_DISABLED')) {
           ui.toast('error', t('dashboard.languageUnavailable'))
-        } else {
+        } else if (httpStatus === 409 && msg === 'TOP_UP_LIMIT') {
           ui.toast(
-            'error',
-            t('dashboard.generationStatusError', {
-              status: httpStatus,
-              message: msg || t('errors.unknown'),
-            }),
+            'info',
+            t('dashboard.shortfallLimitReached', { got: status.value?.cardIds.length ?? 0 }),
           )
+        } else {
+          ui.toast('error', t('errors.materialUnavailable'))
         }
         // Best effort: the failure is already reported, so this one stays silent.
         await refresh({ skipErrorToast: true }).catch(() => {})
-      } else {
-        ui.toast(
-          'error',
-          t('dashboard.generationFailed', {
-            error: err instanceof Error ? err.message : t('errors.unknown'),
-          }),
-        )
-      }
+      } else ui.toast('error', t('errors.materialUnavailable'))
     } finally {
       busy.value = false
       ui.endBusy()
@@ -179,31 +203,39 @@ export function useDailyGeneration({
   }
 
   async function generateMore(count: number, fillShortfall = false): Promise<void> {
+    if (busy.value) return
     busy.value = true
     let alreadyHadWords: string[] | null = null
     let shortfall: Shortfall | null = null
     ui.beginBusy(t('dashboard.generateMoreQueued'))
     try {
-      await generationApi.generateMore(count, fillShortfall)
+      const version = status.value?.deckVersion
+      const job = await (
+        version
+          ? generationApi.generateMore(count, fillShortfall, version)
+          : generationApi.generateMore(count, fillShortfall)
+      ).catch(joinRunningJob)
       ui.toast('success', t('dashboard.generateMoreQueued'))
       // Poll until new cards show up (log.cardIds length grows)
       const before = status.value?.cardIds.length ?? 0
-      const result = await pollStatus((s) => s.done && s.cardIds.length > before)
+      const result = await pollStatus(job.jobId, (s) => s.done && s.cardIds.length > before)
       if (result.kind === 'finished') {
         const { cardIds, lastError, topUpsLeft } = result.status
-        const got = cardIds.length - before
-        ui.toast('success', t('dashboard.generated', { count: got }))
-        if (got < count)
+        const got = result.status.job?.cardIds?.length ?? cardIds.length - before
+        if (result.status.job?.unavailable)
+          ui.toast('info', t('dashboard.partialUnavailable', { count: got }))
+        else ui.toast('success', t('dashboard.generated', { count: got }))
+        if (!result.status.job?.unavailable && got < count)
           shortfall = {
             got,
             target: count,
-            words: parseNoNewWords(lastError) ?? [],
+            words: result.status.job?.rejectedLemmas ?? parseNoNewWords(lastError) ?? [],
             topUpsLeft,
           }
       } else if (result.kind === 'noNewWords') {
         alreadyHadWords = result.words
-      } else if (result.lastError) {
-        ui.toast('error', t('dashboard.generationFailed', { error: result.lastError }))
+      } else if (result.kind === 'failed' || result.lastError) {
+        ui.toast('error', t('errors.materialUnavailable'))
       } else {
         ui.toast('info', t('dashboard.generationStillRunning'))
       }
@@ -213,17 +245,13 @@ export function useDailyGeneration({
         // Already toasted by the interceptor.
       } else if (axios.isAxiosError(err)) {
         const msg = String(err.response?.data?.message ?? '')
-        if (msg.startsWith('LLM_PROVIDER_NOT_SET')) {
-          ui.toast('error', t('dashboard.pickProvider'))
-        } else if (msg.startsWith('LLM_API_KEY_MISSING')) {
-          ui.toast('error', t('dashboard.addKey'))
-        } else if (msg.startsWith('TARGET_LANGUAGE_DISABLED')) {
+        if (msg.startsWith('TARGET_LANGUAGE_DISABLED')) {
           ui.toast('error', t('dashboard.languageUnavailable'))
         } else {
-          ui.toast('error', t('dashboard.generationFailed', { error: msg || t('errors.unknown') }))
+          ui.toast('error', t('errors.materialUnavailable'))
         }
       } else {
-        ui.toast('error', t('dashboard.generationFailed', { error: t('errors.unknown') }))
+        ui.toast('error', t('errors.materialUnavailable'))
       }
     } finally {
       busy.value = false

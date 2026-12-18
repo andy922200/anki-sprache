@@ -73,18 +73,20 @@
 | `POST /auth/google` | 10 req/min | IP（未登入） |
 | `POST /auth/refresh` | 60 req/min | IP（未登入） |
 | `POST /reviews` | 120 req/min | `userId` |
-| `POST /generate/today` | prod 5/hr、dev 60/hr（額度，見下） | `userId:provider:model` |
-| `POST /generate/more` | prod 10/hr、dev 60/hr（額度，見下） | `userId:provider:model` |
+| `POST /generate/today` | prod 5/hr、dev 60/hr（額度，見下） | `userId` |
+| `POST /generate/more` | prod 10/hr、dev 60/hr（額度，見下） | `userId` |
 | `POST /cards/:id/examples/ensure` | prod 30/hr、dev 120/hr | `userId`（預設 key） |
 | `POST /audio/lemma/:cardId`、`POST /audio/examples/:exampleId` | prod 60/hr、dev 200/hr | `userId`（預設 key） |
 
 > 「補足」（`POST /generate/more` 帶 `fillShortfall: true`）有每日次數上限，不屬於 `@fastify/rate-limit`，說明見 [generation.md](./generation.md)。
 
-> `/generate/today`、`/generate/more` 的上限不走 `@fastify/rate-limit`（它在請求進來時就計數），而是 `spendQuota()`（`shared/quota/quota.ts`）：路由在**真的要排入工作之前**才扣一次，所以缺 key、語言停用、卡組已存在這類被提早拒絕的請求不耗額度。超過時回 429 並帶 `Retry-After`（秒）；跨網域的前端要讀得到，所以 CORS 的 `exposedHeaders` 有 `retry-after`。數值在 `rate-limit.config.ts` 的 `LLM_QUOTAS`。
+> `/generate/today`、`/generate/more` 的上限不走 `@fastify/rate-limit`（它在請求進來時就計數），而是 `spendQuota()`（`shared/quota/quota.ts`）：路由在**真的要排入工作之前**才扣一次，所以語言停用、卡組或工作已存在這類被提早拒絕的請求不耗額度。超過時回 429 並帶 `Retry-After`（秒）；跨網域的前端要讀得到，所以 CORS 的 `exposedHeaders` 有 `retry-after`。數值在 `rate-limit.config.ts` 的 `LLM_QUOTAS`。
 
 > 其餘各列的數值集中在 `server/src/config/rate-limit.config.ts` 的 `RATE_LIMITS`；產品限制（每日新字上限、待複習上限、例句數等）在 `limits.config.ts`。調整時只改這兩個檔案，並同步本表。
 
-> `/generate/*` 以 `provider:model` 作 bucket 尾綴，使用者切換偏好 LLM 後會拿到獨立的配額，不會因為先前模型用盡而共用限流。
+> 舊 Provider／Model 計數依原 TTL 到期。升級後的使用者 key 會有一次小時用量重置。
+
+Managed SDK 錯誤在 Adapter 邊界轉成固定代碼，Fastify、Worker、BullMQ 與 Usage Log 使用安全欄位。狀態查詢驗證 Job 所有者，並將歷史錯誤映射為通用提示。
 
 ## 其他防護
 

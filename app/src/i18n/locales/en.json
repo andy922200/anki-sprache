@@ -51,6 +51,9 @@
     "generationFailed": "Generation failed: {error}",
     "generationTooSlow": "Generation is taking longer than expected — check worker logs",
     "generationStillRunning": "Still generating in the background — refresh the page shortly to see results",
+    "partialUnavailable": "Added {count} words. The remaining material is temporarily unavailable.",
+    "fillShortfall": "Fill {count} missing words",
+    "retainedDeck": "The existing deck is still available.",
     "generationStatusError": "Generation failed ({status}): {message}",
     "pickProvider": "Pick a preferred LLM provider in Settings first",
     "languageUnavailable": "This language is no longer available, so new words can't be generated. Your existing cards can still be reviewed.",
@@ -64,11 +67,11 @@
     "noNewWordsEmptyRetry": "The LLM didn't suggest any usable new words.\n\nTry again?",
     "shortfallRetry": "Only {got} of {target} new words this time.\nThe LLM also suggested words you already have: {words}\n\nTry again to fill the rest? ({left} left today)",
     "shortfallEmptyRetry": "Only {got} of {target} new words this time.\n\nTry again to fill the rest? ({left} left today)",
-    "shortfallLimitReached": "No top-ups left today, so the deck stays at {got} new words. Tomorrow's deck is generated automatically; if this keeps happening, raise your CEFR level in Settings.",
+    "shortfallLimitReached": "No top-ups left today. Your deck has {got} new words. You can request new words again tomorrow.",
     "levelHint": "Your last few decks came up short — you may have covered most common words at this level. Consider raising your CEFR level in Settings.",
     "levelHintAction": "Open Settings",
     "timezoneHint": {
-      "message": "Your timezone is still UTC, but this browser is in {zone}. Your day rolls over and new words are generated at 04:00 in your timezone, so UTC would shift both for you.",
+      "message": "Your timezone is still UTC, but this browser is in {zone}. Your account timezone determines which cards belong to today.",
       "accept": "Use this timezone",
       "keep": "Keep UTC",
       "saved": "Timezone updated",
@@ -84,6 +87,7 @@
     "saveFailed": "Failed to save review",
     "practiceBadge": "Practice mode (no progress saved)",
     "retry": "Retry",
+    "skipCard": "Skip card",
     "goSettings": "Go to settings",
     "preparing": "Preparing example sentences…"
   },
@@ -96,7 +100,7 @@
     "audio": {
       "play": "Play pronunciation",
       "generating": "Generating audio…",
-      "subtext": "Synthesising speech — {seconds}s elapsed.",
+      "subtext": "Preparing learning materials. {seconds} seconds elapsed.",
       "error": "Couldn't play audio"
     }
   },
@@ -181,7 +185,7 @@
   "generation": {
     "generating": "Generating today's words…",
     "regenerating": "Regenerating…",
-    "subtext": "Asking your LLM for fresh vocab — {seconds}s elapsed.",
+    "subtext": "Preparing learning materials. {seconds} seconds elapsed.",
     "blockingNav": "Generation in progress — please wait until it finishes."
   },
   "languages": {
@@ -218,6 +222,7 @@
     "llmRateLimited": "Your LLM provider is rate limiting requests (429). Wait a moment and retry.",
     "llmApiKeyInvalid": "Your LLM API key was rejected. Check it on the API keys page.",
     "llmQuotaExceeded": "Your LLM account is out of quota or credit.",
+    "materialUnavailable": "Extra learning material is temporarily unavailable.",
     "llmUpstreamError": "The LLM provider returned an error. Please retry shortly.",
     "llmProviderNotSet": "Pick a preferred LLM provider in Settings to generate example sentences.",
     "llmApiKeyMissing": "Add your API key in Settings → API keys to generate example sentences.",

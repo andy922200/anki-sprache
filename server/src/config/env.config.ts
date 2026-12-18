@@ -47,14 +47,17 @@ const managedLlmEnvSchema = z
     LLM_PROVIDER: z.string().trim().optional(),
     LLM_MODEL: z.string().trim().optional(),
     LLM_API_KEY: z.string().trim().optional(),
+    LLM_DAILY_REQUEST_LIMIT: z.string().trim().optional(),
   })
-  .transform(({ LLM_PROVIDER, LLM_MODEL, LLM_API_KEY }, ctx) => {
-    if (!LLM_PROVIDER && !LLM_MODEL && !LLM_API_KEY) return { managedLlm: undefined }
+  .transform(({ LLM_PROVIDER, LLM_MODEL, LLM_API_KEY, LLM_DAILY_REQUEST_LIMIT }, ctx) => {
+    if (!LLM_PROVIDER && !LLM_MODEL && !LLM_API_KEY && !LLM_DAILY_REQUEST_LIMIT)
+      return { managedLlm: undefined }
 
-    if (!LLM_PROVIDER || !LLM_MODEL || !LLM_API_KEY) {
+    if (!LLM_PROVIDER || !LLM_MODEL || !LLM_API_KEY || !LLM_DAILY_REQUEST_LIMIT) {
       ctx.addIssue({
         code: 'custom',
-        message: 'LLM_PROVIDER, LLM_MODEL and LLM_API_KEY must be set together',
+        message:
+          'LLM_PROVIDER, LLM_MODEL, LLM_API_KEY and LLM_DAILY_REQUEST_LIMIT must be set together',
       })
       return z.NEVER
     }
@@ -69,7 +72,28 @@ const managedLlmEnvSchema = z
       return z.NEVER
     }
 
-    return { managedLlm: { provider: provider.data, model: LLM_MODEL, apiKey: LLM_API_KEY } }
+    const dailyRequestLimit = Number(LLM_DAILY_REQUEST_LIMIT)
+    if (
+      !/^[0-9]+$/.test(LLM_DAILY_REQUEST_LIMIT) ||
+      !Number.isSafeInteger(dailyRequestLimit) ||
+      dailyRequestLimit < 1 ||
+      dailyRequestLimit > 2147483647
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['LLM_DAILY_REQUEST_LIMIT'],
+        message: 'LLM_DAILY_REQUEST_LIMIT must be a positive integer of at most 2147483647',
+      })
+      return z.NEVER
+    }
+    return {
+      managedLlm: {
+        provider: provider.data,
+        model: LLM_MODEL,
+        apiKey: LLM_API_KEY,
+        dailyRequestLimit,
+      },
+    }
   })
 
 const envSchema = z.intersection(baseEnvSchema, managedLlmEnvSchema)

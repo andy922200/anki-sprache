@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { generationDateFor, localDateFor, localDayRange, localHourFor } from '../localDay.js'
+import { generationDateFor, localDateFor, localDayRange } from '../localDay.js'
 
 const iso = (r: { start: Date; end: Date }) => [r.start.toISOString(), r.end.toISOString()]
 
@@ -41,19 +41,16 @@ describe('localDayRange', () => {
   })
 })
 
-describe('localDateFor / localHourFor', () => {
+describe('localDateFor', () => {
   const at = new Date('2026-11-17T20:00:00Z')
 
-  it('reads the date and hour in the given zone', () => {
+  it('reads the date in the given zone', () => {
     expect(localDateFor('Asia/Taipei', at)).toBe('2026-11-18')
-    expect(localHourFor('Asia/Taipei', at)).toBe(4)
     expect(localDateFor('America/New_York', at)).toBe('2026-11-17')
-    expect(localHourFor('America/New_York', at)).toBe(15)
   })
 
   it('falls back to UTC for an invalid timezone', () => {
     expect(localDateFor('Not/AZone', at)).toBe('2026-11-17')
-    expect(localHourFor('Not/AZone', at)).toBe(20)
   })
 })
 

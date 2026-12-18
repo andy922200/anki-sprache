@@ -4,7 +4,6 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppCard from '@/components/common/AppCard.vue'
 import AppButton from '@/components/common/AppButton.vue'
-import LlmSetupCard from '@/components/common/LlmSetupCard.vue'
 import type { ApiRequestConfig } from '@/composables/useAxios'
 import { useDailyGeneration } from '@/composables/useDailyGeneration'
 import { useTimezoneHint } from '@/composables/useTimezoneHint'
@@ -13,8 +12,7 @@ import { useSettingsStore } from '@/stores/settings.store'
 import { articlePrefix } from '@/utils/article'
 import * as generationApi from '@/api/generation.api'
 import * as cardsApi from '@/api/cards.api'
-import * as llmKeysApi from '@/api/llmKeys.api'
-import type { GenerationStatusDto, CardDto, LlmProvider, MaskedKeyDto } from '@/types/domain'
+import type { GenerationStatusDto, CardDto } from '@/types/domain'
 
 const auth = useAuthStore()
 const settings = useSettingsStore()
@@ -24,7 +22,6 @@ const { t } = useI18n()
 const status = ref<GenerationStatusDto | null>(null)
 const dueCards = ref<CardDto[]>([])
 const practiceCount = ref(0)
-const keys = ref<MaskedKeyDto[]>([])
 
 const dailyNewCount = computed<number>(() => settings.settings?.dailyNewCount ?? 5)
 const dueCount = computed<number>(() => dueCards.value.length)
@@ -70,38 +67,24 @@ const todayPreview = computed<PreviewItem[]>(() =>
 )
 
 // "Top up" affordance shows whenever today's deck exists and the due queue
-// has dropped below the user's daily target. Keeping the trigger explicit
-// (BYOK pays per LLM call) — we only surface the CTA, never auto-generate.
+// has dropped below the user's daily target.
 const showTopUp = computed<boolean>(
   () =>
     !!status.value?.done && status.value.cardIds.length > 0 && dueCount.value < topUpTarget.value,
 )
 const topUpCount = computed<number>(() => Math.max(1, topUpTarget.value - dueCount.value))
-
-const preferredProvider = computed<LlmProvider | null>(
-  () => settings.settings?.preferredLlmProvider ?? null,
+const shortfallCount = computed<number>(() =>
+  Math.max(0, dailyNewCount.value - (status.value?.cardIds.length ?? 0)),
 )
-
-const setupMissing = computed<'provider' | 'key' | null>(() => {
-  if (!settings.settings) return null
-  if (!preferredProvider.value) return 'provider'
-  const hasKey = keys.value.some((k) => k.provider === preferredProvider.value)
-  return hasKey ? null : 'key'
-})
 
 const languageUnavailable = computed<boolean>(() => status.value?.targetLanguageEnabled === false)
 
-const cannotGenerate = computed<boolean>(() => !!setupMissing.value || languageUnavailable.value)
+const cannotGenerate = computed<boolean>(() => languageUnavailable.value)
 
 async function refresh(config?: ApiRequestConfig) {
-  const [s, due, k] = await Promise.all([
-    generationApi.getStatus(config),
-    cardsApi.getDue(config),
-    llmKeysApi.listKeys(config),
-  ])
+  const [s, due] = await Promise.all([generationApi.getStatus(config), cardsApi.getDue(config)])
   status.value = s
   dueCards.value = due
-  keys.value = k
   // The practice button only shows once nothing is due; its count is today's whole session.
   practiceCount.value = due.length === 0 ? (await cardsApi.getToday(config)).length : 0
 }
@@ -177,13 +160,6 @@ function onPractice() {
       </div>
     </AppCard>
 
-    <LlmSetupCard
-      v-if="setupMissing"
-      class="mb-6"
-      :missing="setupMissing"
-      :preferred-provider="preferredProvider"
-    />
-
     <AppCard v-if="languageUnavailable" class="mb-6">
       <div class="flex flex-col items-start gap-3 md:flex-row md:items-center md:justify-between">
         <p class="text-sm text-ink-muted">{{ t('dashboard.languageUnavailable') }}</p>
@@ -232,14 +208,25 @@ function onPractice() {
             {{ deckSummary }}
           </p>
         </div>
-        <AppButton
-          variant="secondary"
-          size="sm"
-          :disabled="cannotGenerate || busy"
-          @click="generate(true)"
-        >
-          {{ t('dashboard.regenerate') }}
-        </AppButton>
+        <div class="flex flex-wrap gap-2">
+          <AppButton
+            v-if="status.deckVersion && shortfallCount > 0"
+            variant="secondary"
+            size="sm"
+            :disabled="cannotGenerate || busy || status.topUpsLeft === 0"
+            @click="generateMore(shortfallCount, true)"
+          >
+            {{ t('dashboard.fillShortfall', { count: shortfallCount }) }}
+          </AppButton>
+          <AppButton
+            variant="secondary"
+            size="sm"
+            :disabled="cannotGenerate || busy"
+            @click="generate(true)"
+          >
+            {{ t('dashboard.regenerate') }}
+          </AppButton>
+        </div>
       </div>
     </AppCard>
 

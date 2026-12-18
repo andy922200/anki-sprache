@@ -50,7 +50,11 @@ vi.mock('@google/genai', () => ({
 const fetchMock = vi.fn(() => {
   throw new Error('Unexpected outbound request')
 })
-const config = { model: 'change-me-explicit-model', apiKey: 'change-me-managed-key' }
+const config = {
+  model: 'change-me-explicit-model',
+  apiKey: 'change-me-managed-key',
+  dailyRequestLimit: 10,
+}
 const loadEntry = () => import('../managed-llm.js')
 
 beforeEach(() => {

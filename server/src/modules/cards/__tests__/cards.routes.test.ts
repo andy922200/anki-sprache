@@ -114,6 +114,7 @@ describe('POST /cards/:id/examples/ensure', () => {
           provider: 'GOOGLE',
           model: 'change-me-managed-model',
           apiKey: 'change-me-managed-key',
+          dailyRequestLimit: 10,
         }
       const { app, prisma } = await setup()
       const card = makeState('a').card

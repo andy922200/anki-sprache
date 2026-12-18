@@ -125,7 +125,9 @@ describe('Google adapter', () => {
   ])('fails instead of returning an empty reply when %s', async (_case, body) => {
     fetchMock.mockResolvedValueOnce(respond(200, body))
 
-    await expect(adapter().complete({ system: 's', user: 'u' })).rejects.toThrow('SAFETY')
+    await expect(adapter().complete({ system: 's', user: 'u' })).rejects.toThrow(
+      'LLM_INVALID_RESPONSE',
+    )
   })
 
   it('tries 3 times in total on a persistent 503', async () => {
@@ -234,7 +236,7 @@ describe('Google adapter', () => {
       }),
       expect.objectContaining({
         status: 'rejected',
-        reason: expect.objectContaining({ status: 503 }),
+        reason: expect.objectContaining({ statusCode: 424, code: 'LLM_UPSTREAM_ERROR' }),
       }),
     ])
     const calls = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))

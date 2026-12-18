@@ -51,6 +51,9 @@
     "generationFailed": "產生失敗：{error}",
     "generationTooSlow": "產生花費時間超過預期 — 請檢查 worker 日誌",
     "generationStillRunning": "正在背景產生中 — 請稍後重新整理查看結果",
+    "partialUnavailable": "已配發 {count} 個新字，其餘素材暫時無法補齊。",
+    "fillShortfall": "補足 {count} 個新字",
+    "retainedDeck": "已保留原有卡組。",
     "generationStatusError": "產生失敗 ({status})：{message}",
     "pickProvider": "請先到設定中挑選偏好的 LLM 提供者",
     "languageUnavailable": "此語言目前已不開放，無法再產生新單字，但既有的卡片仍可繼續複習。",
@@ -64,11 +67,11 @@
     "noNewWordsEmptyRetry": "LLM 這次沒有提供可用的新單字。\n\n要再試一次嗎？",
     "shortfallRetry": "這次只湊到 {got} 個新單字（目標 {target} 個）。\nLLM 另外提供的單字你都已經學過了：{words}\n\n要再試一次補足嗎？（今天還可補足 {left} 次）",
     "shortfallEmptyRetry": "這次只湊到 {got} 個新單字（目標 {target} 個）。\n\n要再試一次補足嗎？（今天還可補足 {left} 次）",
-    "shortfallLimitReached": "今天補足的次數已用完，牌組先維持 {got} 個新單字。明天會自動重新產生；若常常湊不滿，可到設定調高 CEFR 等級。",
+    "shortfallLimitReached": "今天補足的次數已用完，牌組先維持 {got} 個新單字。明天可再次請求新單字。",
     "levelHint": "最近幾次都湊不滿今日的新單字，這個等級的常用字你可能已經學得差不多了。可以到設定調高 CEFR 等級。",
     "levelHintAction": "前往設定",
     "timezoneHint": {
-      "message": "你的時區仍是 UTC，但這個瀏覽器位於 {zone}。換日與每日新單字都是依你的時區在當地 04:00 進行，維持 UTC 會讓這兩者的時間跟著偏移。",
+      "message": "你的時區仍是 UTC，但這個瀏覽器位於 {zone}。系統會依帳號時區判定哪些卡片屬於今天。",
       "accept": "改用這個時區",
       "keep": "維持 UTC",
       "saved": "已更新時區",
@@ -84,6 +87,7 @@
     "saveFailed": "儲存複習紀錄失敗",
     "practiceBadge": "練習模式（不會更新進度）",
     "retry": "重試",
+    "skipCard": "跳過這張卡",
     "goSettings": "前往設定",
     "preparing": "正在準備例句…"
   },
@@ -96,7 +100,7 @@
     "audio": {
       "play": "播放發音",
       "generating": "正在產生音檔…",
-      "subtext": "合成語音中 — 已過 {seconds} 秒。",
+      "subtext": "正在準備今日學習素材，已過 {seconds} 秒。",
       "error": "音檔播放失敗"
     }
   },
@@ -181,7 +185,7 @@
   "generation": {
     "generating": "正在產生今日單字…",
     "regenerating": "重新產生中…",
-    "subtext": "正在向 LLM 詢問新字彙 — 已過 {seconds} 秒。",
+    "subtext": "正在準備今日學習素材，已過 {seconds} 秒。",
     "blockingNav": "生成進行中 — 請等待完成後再切換頁面。"
   },
   "languages": {
@@ -218,6 +222,7 @@
     "llmRateLimited": "LLM 供應商限制了請求頻率（429），請稍候再重試。",
     "llmApiKeyInvalid": "LLM API 金鑰被拒絕，請至 API 金鑰頁面確認。",
     "llmQuotaExceeded": "LLM 帳戶額度不足或已用盡。",
+    "materialUnavailable": "暫時無法補充學習素材。",
     "llmUpstreamError": "LLM 供應商回傳錯誤，請稍後重試。",
     "llmProviderNotSet": "請先在設定中選擇偏好的 LLM 供應商，才能產生例句。",
     "llmApiKeyMissing": "請先在設定 → API 金鑰中新增金鑰，才能產生例句。",

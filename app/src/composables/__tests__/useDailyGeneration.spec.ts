@@ -1,3 +1,4 @@
+import { AxiosError } from 'axios'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
@@ -42,15 +43,24 @@ const statusWith = (
   ...overrides,
 })
 
+const conflict = (message: string) =>
+  new AxiosError('Request failed', 'ERR_BAD_REQUEST', undefined, undefined, {
+    status: 409,
+    statusText: 'Conflict',
+    headers: {},
+    config: {} as never,
+    data: { error: 'Conflict', message },
+  })
+
 function setup(currentDeck: string[]) {
   const ui = useUiStore()
   const refresh = vi.fn(async () => {})
   const status = ref<GenerationStatusDto | null>(statusWith(currentDeck))
-  const { generate } = useDailyGeneration({ status, refresh })
+  const { generate, generateMore } = useDailyGeneration({ status, refresh })
   // Toasts clear themselves after a few seconds, so record the calls instead of reading the list.
   const toast = vi.spyOn(ui, 'toast')
   const messages = () => toast.mock.calls.map(([kind, message]) => `${kind}:${message}`)
-  return { generate, refresh, messages }
+  return { generate, generateMore, refresh, messages }
 }
 
 // Resolves once the polling loop has had time to run to its end.
@@ -111,7 +121,9 @@ describe('useDailyGeneration', () => {
 
       await runPolling(generate(true))
 
-      expect(messages()).toEqual([expect.stringContaining('models/x is not found')])
+      expect(messages()).toEqual([
+        expect.stringContaining('Extra learning material is temporarily unavailable.'),
+      ])
     })
 
     it('stops waiting as soon as the LLM reports only words the user already has', async () => {
@@ -146,6 +158,50 @@ describe('useDailyGeneration', () => {
 
       expect(mocks.getStatus).toHaveBeenCalledTimes(1)
       expect(messages()).toEqual(['success:Generated 2 new words'])
+    })
+  })
+
+  describe('when a job for the user is already running', () => {
+    it('follows it through the status instead of posting again or reporting a failure', async () => {
+      mocks.generateToday.mockRejectedValue(conflict('GENERATION_IN_PROGRESS'))
+      mocks.getStatus
+        .mockResolvedValueOnce(statusWith([], { done: false }))
+        .mockResolvedValue(statusWith(['a', 'b']))
+      const { generate, refresh, messages } = setup([])
+
+      await runPolling(generate(false))
+
+      expect(mocks.generateToday).toHaveBeenCalledTimes(1)
+      expect(mocks.getStatus).toHaveBeenCalledTimes(2)
+      expect(mocks.getStatus).toHaveBeenCalledWith(undefined, undefined)
+      expect(messages()).toEqual(['success:Generated 2 new words'])
+      expect(refresh).toHaveBeenCalledTimes(1)
+    })
+
+    it('stops after the usual bounded wait and says it is still running', async () => {
+      mocks.generateMore.mockRejectedValue(conflict('GENERATION_IN_PROGRESS'))
+      mocks.getStatus.mockResolvedValue(statusWith(['a']))
+      const { generateMore, messages } = setup(['a'])
+
+      await runPolling(generateMore(2))
+
+      expect(mocks.generateMore).toHaveBeenCalledTimes(1)
+      expect(mocks.getStatus).toHaveBeenCalledTimes(POLL_MAX_ATTEMPTS)
+      expect(messages().join('\n')).not.toContain('unavailable')
+      expect(messages().at(-1)).toMatch(/^info:Still generating/)
+    })
+
+    it('still reports any other conflict as a failure without polling', async () => {
+      mocks.generateToday.mockRejectedValue(conflict('GENERATION_CONTEXT_CHANGED'))
+      mocks.getStatus.mockResolvedValue(statusWith([]))
+      const { generate, messages } = setup([])
+
+      await runPolling(generate(false))
+
+      expect(mocks.generateToday).toHaveBeenCalledTimes(1)
+      expect(messages()).toEqual([
+        expect.stringContaining('Extra learning material is temporarily unavailable.'),
+      ])
     })
   })
 })

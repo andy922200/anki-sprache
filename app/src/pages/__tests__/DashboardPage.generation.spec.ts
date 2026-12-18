@@ -170,14 +170,16 @@ describe('DashboardPage generation', () => {
       expect(toast.mock.calls).toEqual([['success', 'Generated 5 new words']])
     })
 
-    it('reports the last error seen after giving up', async () => {
+    it('reports a safe error after giving up', async () => {
       const wrapper = await mountDashboard()
       await press(wrapper, GENERATE)
       mocks.getStatus.mockResolvedValueOnce(makeStatus({ lastError: 'first' }))
       mocks.getStatus.mockResolvedValueOnce(makeStatus({ lastError: 'second' }))
       await poll(POLL_MAX_ATTEMPTS)
 
-      expect(toast.mock.calls).toEqual([['error', 'Generation failed: second']])
+      expect(toast.mock.calls).toEqual([
+        ['error', 'Extra learning material is temporarily unavailable.'],
+      ])
       expect(mocks.getStatus).toHaveBeenCalledTimes(POLL_MAX_ATTEMPTS + 1)
     })
 
@@ -243,11 +245,23 @@ describe('DashboardPage generation', () => {
     })
 
     it.each([
-      ['missing provider', httpError(400, 'LLM_PROVIDER_NOT_SET'), 'Pick a preferred LLM'],
-      ['missing key', httpError(400, 'LLM_API_KEY_MISSING:OPENAI'), 'Add your API key'],
+      [
+        'missing provider',
+        httpError(400, 'LLM_PROVIDER_NOT_SET'),
+        'Extra learning material is temporarily unavailable.',
+      ],
+      [
+        'missing key',
+        httpError(400, 'LLM_API_KEY_MISSING:OPENAI'),
+        'Extra learning material is temporarily unavailable.',
+      ],
       ['disabled language', httpError(400, 'TARGET_LANGUAGE_DISABLED'), 'no longer available'],
-      ['other status', httpError(409, 'kaput'), 'Generation failed (409): kaput'],
-      ['unexpected', new Error('oops'), 'Generation failed: oops'],
+      [
+        'other status',
+        httpError(409, 'kaput'),
+        'Extra learning material is temporarily unavailable.',
+      ],
+      ['unexpected', new Error('oops'), 'Extra learning material is temporarily unavailable.'],
     ])('explains a %s failure', async (_name, error, message) => {
       mocks.generateToday.mockRejectedValue(error)
       const wrapper = await mountDashboard()
@@ -314,14 +328,17 @@ describe('DashboardPage generation', () => {
       expect(mocks.generateMore).toHaveBeenLastCalledWith(5, false)
     })
 
-    it('reports the last error seen after giving up', async () => {
+    it('reports a safe error after giving up', async () => {
       const wrapper = await mountDashboard(before)
       await press(wrapper, MORE)
       mocks.getStatus.mockResolvedValue({ ...before, lastError: 'boom' })
       await poll(POLL_MAX_ATTEMPTS + 3)
 
       expect(toast).toHaveBeenCalledTimes(2)
-      expect(toast.mock.calls[1]).toEqual(['error', 'Generation failed: boom'])
+      expect(toast.mock.calls[1]).toEqual([
+        'error',
+        'Extra learning material is temporarily unavailable.',
+      ])
       expect(mocks.getStatus).toHaveBeenCalledTimes(POLL_MAX_ATTEMPTS + 1)
     })
 
@@ -336,11 +353,23 @@ describe('DashboardPage generation', () => {
     })
 
     it.each([
-      ['missing provider', httpError(400, 'LLM_PROVIDER_NOT_SET'), 'Pick a preferred LLM'],
-      ['missing key', httpError(400, 'LLM_API_KEY_MISSING:OPENAI'), 'Add your API key'],
+      [
+        'missing provider',
+        httpError(400, 'LLM_PROVIDER_NOT_SET'),
+        'Extra learning material is temporarily unavailable.',
+      ],
+      [
+        'missing key',
+        httpError(400, 'LLM_API_KEY_MISSING:OPENAI'),
+        'Extra learning material is temporarily unavailable.',
+      ],
       ['disabled language', httpError(400, 'TARGET_LANGUAGE_DISABLED'), 'no longer available'],
-      ['other status', httpError(409, 'TOP_UP_LIMIT'), 'Generation failed: TOP_UP_LIMIT'],
-      ['unexpected', new Error('oops'), 'Generation failed: unknown error'],
+      [
+        'other status',
+        httpError(409, 'TOP_UP_LIMIT'),
+        'Extra learning material is temporarily unavailable.',
+      ],
+      ['unexpected', new Error('oops'), 'Extra learning material is temporarily unavailable.'],
     ])('explains a %s failure without refreshing', async (_name, error, message) => {
       mocks.generateMore.mockRejectedValue(error)
       const wrapper = await mountDashboard(before)

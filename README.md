@@ -1,6 +1,6 @@
 # Anki-Sprache
 
-一套仿 Anki 風格的多語言學習 Web App。以 **FSRS** 間隔重複排程、**使用者自備 LLM API Key（BYOK）** 自動生成每日單字卡，以繁體中文解釋，並支援 Google 登入。
+一套仿 Anki 風格的多語言學習 Web App。以 **FSRS** 間隔重複排程、**Managed LLM** 按需補充每日單字卡，以繁體中文解釋，並支援 Google 登入。
 
 > 📖 核心工程規範與 AI 協作指引請見 [`AGENTS.md`](./AGENTS.md)，各領域細節（架構、風格、前後端、安全、測試、部署）拆在 [`.agents/guides/`](./.agents/guides/)。
 
@@ -9,7 +9,7 @@
 ## ✨ 核心特色
 
 - **FSRS 排程**：以 `ts-fsrs` 實作的現代間隔重複演算法，取代傳統 SM-2。
-- **BYOK LLM 生成**：自行提供 OpenAI / Anthropic Claude / Google Gemini API Key，伺服器以 AES-256-GCM 加密儲存；每日依你的時區於當地 04:00 自動生成新卡，並優先沿用全站已有的單字，不足才呼叫 LLM。
+- **按需配發新卡**：在首頁點選今日新字，依使用者時區取得當日卡組。系統優先配發共用詞庫，缺額才用後端管理的模型補充。模型暫時不可用時，仍可配發已有素材。
 - **繁體中文解釋**：翻譯與介面固定為繁體中文，要學的語言目前可選德文、英文、葡萄牙文（歐洲葡語），其餘語言在種子資料中預設停用。資料模型仍保留多母語翻譯，詳見 [`learning.md`](./.agents/guides/learning.md)。
 - **TTS 發音**：單字與例句的音檔以 Google Cloud Text-to-Speech 合成，存放在 Cloudflare R2。
 - **Google 登入**：前端走 Google Identity Services，後端驗 ID Token 後簽發 JWT（access + refresh rotation，refresh token 僅存於 httpOnly cookie）。
@@ -50,7 +50,7 @@ cp app/.env.example app/.env
 - `R2_ACCOUNT_ID`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`、`R2_BUCKET`、`R2_PUBLIC_URL`（Cloudflare R2，存放 TTS 音檔；本機建議用獨立的 dev bucket，避免污染正式環境）
 - `GOOGLE_TTS_API_KEY`（Google Cloud Text-to-Speech，限制為該 API）
 
-Managed LLM 為選填設定。本機填在 `server/.env`，正式環境填在 VM 的 `deploy/app.env`。`LLM_PROVIDER`（`OPENAI`、`ANTHROPIC` 或 `GOOGLE`）、`LLM_MODEL`（明確的模型 ID）、`LLM_API_KEY`（後端金鑰）須一起填妥或全部留白，設定不完整會拒絕啟動。目前生成及補例句繼續使用使用者自備金鑰（BYOK）。請勿將真實金鑰寫入 Git。
+Managed LLM 為選填設定。本機使用 `server/.env`，正式環境使用 Server 與 Worker 共用的 `deploy/app.env`。`LLM_PROVIDER`（`OPENAI`、`ANTHROPIC` 或 `GOOGLE`）、`LLM_MODEL`、`LLM_API_KEY` 及 `LLM_DAILY_REQUEST_LIMIT` 須一起填妥或全部留白。上限為由營運者設定的正整數，每 UTC 日共用一次計數窗口，每次上游嘗試都計入。四項全空白時仍可學習與重用已有素材。既有 BYOK 設定與金鑰管理保留至下一階段。部署切換與 Redis 持久化限制見 [部署指南](./.agents/guides/deployment.md)。
 
 > ⚠️ Google OAuth 本機測試需先把 `http://localhost:5173` 加入 Google Cloud Console 的 **Authorized JavaScript Origins**。
 

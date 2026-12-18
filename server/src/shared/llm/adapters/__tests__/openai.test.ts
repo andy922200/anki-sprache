@@ -59,7 +59,8 @@ describe('OpenAI adapter', () => {
     fetchMock.mockImplementation(async () => unavailable())
 
     const done = expect(adapter().complete({ system: 's', user: 'u' })).rejects.toMatchObject({
-      status: 503,
+      statusCode: 424,
+      code: 'LLM_UPSTREAM_ERROR',
     })
     await vi.runAllTimersAsync()
     await done
@@ -71,7 +72,7 @@ describe('OpenAI adapter', () => {
     fetchMock.mockImplementation(async () => unavailable())
 
     await expect(adapter().complete({ system: 's', user: 'u', attempts: 1 })).rejects.toMatchObject(
-      { status: 503 },
+      { statusCode: 424, code: 'LLM_UPSTREAM_ERROR' },
     )
 
     expect(fetchMock).toHaveBeenCalledTimes(1)

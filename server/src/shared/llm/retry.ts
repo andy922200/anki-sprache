@@ -14,6 +14,7 @@ function isRetryable(err: unknown): boolean {
 }
 
 export interface RetryOptions {
+  shouldRetry?: (err: unknown) => boolean
   attempts?: number
   baseDelayMs?: number
   maxDelayMs?: number
@@ -31,7 +32,7 @@ export async function retryable<T>(fn: () => Promise<T>, opts: RetryOptions = {}
       return await fn()
     } catch (err) {
       lastErr = err
-      if (i === attempts - 1 || !isRetryable(err)) throw err
+      if (i === attempts - 1 || !(opts.shouldRetry ?? isRetryable)(err)) throw err
       opts.onAttempt?.(i + 1, err)
       const delay = Math.min(baseDelay * 3 ** i, maxDelay)
       const jitter = Math.floor(Math.random() * 250)
