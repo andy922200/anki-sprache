@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { LlmOutputTruncatedError } from '../../errors.js'
 import { createOpenAIAdapter } from '../openai.js'
 
 // 用真正的 OpenAI SDK，只替換網路層
@@ -20,9 +21,9 @@ const hang = (_url: unknown, init?: RequestInit) =>
     init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
   })
 
-function adapter() {
+function adapter(model?: string) {
   vi.stubGlobal('fetch', fetchMock)
-  return createOpenAIAdapter('test-key', 'gpt-test')
+  return createOpenAIAdapter('test-key', model)
 }
 
 beforeEach(() => vi.useFakeTimers())
@@ -53,6 +54,73 @@ describe('OpenAI adapter', () => {
     expect(result).toEqual({ content: '{"a":1}', promptTokens: 3, completionTokens: 4 })
     const [url] = fetchMock.mock.calls[0] ?? []
     expect(String(url)).toBe('https://api.openai.com/v1/chat/completions')
+  })
+
+  it.each([
+    { model: 'gpt-6-luna', expectedModel: 'gpt-6-luna', reasoning: { reasoning_effort: 'none' } },
+    { model: undefined, expectedModel: 'gpt-4o-mini', reasoning: {} },
+    { model: 'gpt-6-luna-2026-12-01', expectedModel: 'gpt-6-luna-2026-12-01', reasoning: {} },
+  ])(
+    'serializes the completion options for $expectedModel',
+    async ({ model, expectedModel, reasoning }) => {
+      fetchMock.mockResolvedValueOnce(
+        respond(200, { choices: [{ finish_reason: 'stop', message: { content: '{}' } }] }),
+      )
+      await adapter(model).complete({ system: 'sys', user: 'usr', maxTokens: 2048 })
+
+      const [, init] = fetchMock.mock.calls[0] ?? []
+      expect(JSON.parse(String(init?.body))).toEqual({
+        model: expectedModel,
+        ...reasoning,
+        response_format: { type: 'json_object' },
+        max_completion_tokens: 2048,
+        messages: [
+          { role: 'system', content: 'sys' },
+          { role: 'user', content: 'usr' },
+        ],
+      })
+      expect(init?.redirect).toBe('error')
+      expect(init?.signal).toBeInstanceOf(AbortSignal)
+    },
+  )
+
+  it('rejects truncated Luna JSON and preserves total completion usage', async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond(200, {
+        choices: [{ finish_reason: 'length', message: { content: '{"a":' } }],
+        usage: {
+          prompt_tokens: 8,
+          completion_tokens: 2048,
+          completion_tokens_details: { reasoning_tokens: 2048 },
+        },
+      }),
+    )
+    const result = adapter('gpt-6-luna').complete({ system: 'sys', user: 'usr' })
+
+    await expect(result).rejects.toBeInstanceOf(LlmOutputTruncatedError)
+    await expect(result).rejects.toMatchObject({
+      code: 'LLM_INVALID_RESPONSE',
+      usage: { promptTokens: 8, completionTokens: 2048 },
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [402, undefined, 'LLM_QUOTA_EXCEEDED'],
+    [429, 'api_key_spend_limit_exceeded', 'LLM_QUOTA_EXCEEDED'],
+    [429, 'project_spend_limit_exceeded', 'LLM_QUOTA_EXCEEDED'],
+    [429, 'organization_spend_limit_exceeded', 'LLM_QUOTA_EXCEEDED'],
+    [429, 'insufficient_quota', 'LLM_QUOTA_EXCEEDED'],
+    [429, 'credit_balance_exhausted', 'LLM_QUOTA_EXCEEDED'],
+    [429, 'organization_usage_limit_exceeded', 'LLM_RATE_LIMITED'],
+  ] as const)('does not retry HTTP %i with code %s', async (status, code, expectedCode) => {
+    fetchMock.mockResolvedValue(respond(status, { error: { code } }))
+    const done = expect(
+      adapter('gpt-6-luna').complete({ system: 'sys', user: 'usr' }),
+    ).rejects.toMatchObject({ code: expectedCode, retryable: false })
+    await vi.runAllTimersAsync()
+    await done
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('tries 3 times in total on a persistent 503, not 3 x the SDK default', async () => {

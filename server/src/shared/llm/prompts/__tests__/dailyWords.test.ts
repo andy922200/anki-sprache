@@ -123,12 +123,12 @@ describe('buildWordItemSchema', () => {
 
   it('falls back to no-op for languages with no convention', () => {
     const out = buildWordItemSchema('ja-JP').parse({
-      lemma: 'le chat',
+      lemma: 'USBメモリー',
       pos: 'NOUN',
       translation: 'cat',
       sentences: baseSentences,
     })
-    expect(out.lemma).toBe('le chat')
+    expect(out.lemma).toBe('USBメモリー')
   })
 
   it.each([
@@ -247,6 +247,7 @@ describe('buildDailyWordsPrompt', () => {
       targetLanguageCode: code,
       targetLanguageName: code,
       nativeLanguageName: 'English',
+      nativeLanguageCode: 'en-US',
       cefr: 'A1',
       words: [{ lemma: 'x', pos: 'NOUN' }],
     }).user
@@ -282,6 +283,7 @@ describe('the two requests', () => {
   const context = {
     targetLanguageName: 'Portuguese',
     nativeLanguageName: 'English',
+    nativeLanguageCode: 'en-US',
     cefr: 'A1',
   }
 
@@ -306,6 +308,7 @@ describe('the two requests', () => {
     expect(ask('pt-PT')).toContain('- Do not list articles')
     expect(ask('pt-PT')).toContain('never "obrigada"')
     expect(ask('de-DE')).toContain('- Do not list articles')
+    expect(ask('de-DE')).toContain('German nouns must be capitalized, without articles')
     expect(ask('de-DE')).not.toContain('obrigada')
   })
 
@@ -340,6 +343,25 @@ describe('the two requests', () => {
     })
 
     expect(user).toContain('- casa (NOUN)\n- oi\n')
+  })
+
+  it('keeps the lexical and example difficulty policies distinct', () => {
+    const input = {
+      ...context,
+      nativeLanguageName: 'Chinese (Traditional)',
+      nativeLanguageCode: 'zh-TW',
+      targetLanguageCode: 'pt-PT',
+      cefr: 'B2',
+    }
+    expect(buildCandidateWordsPrompt({ ...input, count: 90, excludeLemmas: [] }).user).toContain(
+      'Only use vocabulary one CEFR level below when appropriate; for A1 use A1 only.',
+    )
+    const { user } = buildDailyWordsPrompt({ ...input, words: [{ lemma: 'casa', pos: 'NOUN' }] })
+    expect(user).toContain('Example 1: simple, natural, and clearly shows the intended sense')
+    expect(user).toContain('appropriate to target CEFR B2')
+    expect(user).toContain('Preserve who does what to whom')
+    expect(user).toContain('natural Taiwanese Traditional Chinese')
+    expect(user).toContain('return null if uncertain')
   })
 })
 
@@ -540,4 +562,97 @@ describe('the JSON schemas given to a provider that can enforce one', () => {
       expect(keywordsOf(schema).filter((keyword) => !supported.includes(keyword))).toEqual([])
     }
   })
+})
+
+describe('generated lemma and IPA validation', () => {
+  it.each([
+    ['wohnung', 'NOUN', 'Wohnung'],
+    ['die wohnung', 'NOUN', 'Wohnung'],
+    ['Familie', 'NOUN', 'Familie'],
+    ['umwelt', 'NOUN', 'Umwelt'],
+    ['essen', 'NOUN', 'Essen'],
+    ['essen', 'VERB', 'essen'],
+    ['essen', null, 'essen'],
+    ['o\u0308l', 'NOUN', 'Öl'],
+    ['eBay', 'NOUN', 'eBay'],
+    ['E-Mail-Adresse', 'NOUN', 'E-Mail-Adresse'],
+    ['die Deutsche Bahn', 'NOUN', 'Deutsche Bahn'],
+  ] as const)('normalizes German %s (%s) identically in both stages', (lemma, pos, expected) => {
+    const candidate = buildCandidateResponseSchema('de-DE').parse({ words: [{ lemma, pos }] })
+    const entry = buildWordItemSchema('de-DE').parse({
+      lemma,
+      pos,
+      translation: '詞義',
+      sentences: baseSentences,
+    })
+    expect(candidate.words).toEqual([{ lemma: expected, pos }])
+    expect(entry).toMatchObject({ lemma: expected, pos })
+  })
+
+  it.each([
+    ['pt-PT', 'cafe\u0301', 'café'],
+    ['fr-FR', 'aujourd’hui', 'aujourd’hui'],
+    ['de-DE', 'Fußgänger', 'Fußgänger'],
+    ['en-US', 'U.S.', 'U.S.'],
+    ['es-ES', 'año', 'año'],
+    ['ja-JP', 'USBメモリー', 'USBメモリー'],
+    ['ja-JP', '取り戻す', '取り戻す'],
+    ['ja-JP', '時々', '時々'],
+  ])('keeps valid %s lemma %s', (language, lemma, expected) => {
+    expect(buildCandidateResponseSchema(language).parse({ words: [{ lemma }] }).words).toEqual([
+      { lemma: expected },
+    ])
+  })
+
+  it.each([
+    ['pt-PT', 'praz\u043e', 'prazo'],
+    ['de-DE', 'H\u0430us', 'Haus'],
+    ['ja-JP', 'カ\u0430ド', 'カード'],
+    ['en-US', 'ca\u0000t', 'cat'],
+  ])('drops only the illegal lemma in a %s envelope', (language, illegal, valid) => {
+    const entry = { translation: '詞義', sentences: baseSentences }
+    expect(
+      buildCandidateResponseSchema(language).parse({
+        words: [{ lemma: illegal }, { lemma: valid }],
+      }).words,
+    ).toEqual([{ lemma: valid }])
+    expect(
+      buildWordResponseSchema(language, 'zh-TW')
+        .parse({
+          words: [
+            { ...entry, lemma: illegal },
+            { ...entry, lemma: valid },
+          ],
+        })
+        .words.map(({ lemma }) => lemma),
+    ).toEqual([valid])
+  })
+
+  it.each(['/fɾiɡuˈɾიფiku/', '/kæt😀/', '/ˈː/', '/k/æt/', '/kæt\nmo/', 123, 'a'.repeat(81)])(
+    'clears illegal IPA %j without losing the entry',
+    (ipa) => {
+      expect(
+        buildWordItemSchema('en-US').parse({
+          lemma: 'cat',
+          translation: '貓',
+          sentences: baseSentences,
+          ipa,
+        }),
+      ).toMatchObject({ lemma: 'cat', translation: '貓', sentences: baseSentences, ipa: null })
+    },
+  )
+
+  it.each(['/ˌa.t͡ʃiˈn̩ː/', '/fɛɐ̯ˈɡaŋənhaɪ̯t/', '/tʲoː/', '/kõˈboju/'])(
+    'preserves valid IPA %s',
+    (ipa) => {
+      expect(
+        buildWordItemSchema('en-US').parse({
+          lemma: 'cat',
+          translation: '貓',
+          sentences: baseSentences,
+          ipa,
+        }).ipa,
+      ).toBe(ipa)
+    },
+  )
 })

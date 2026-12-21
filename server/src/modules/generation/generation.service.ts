@@ -19,6 +19,7 @@ import {
   otherGenderForm,
   PARTS_OF_SPEECH_WITH_GENDER_FORMS,
 } from '@/shared/languages/genderForms.js'
+import { matchGermanEntries } from '@/shared/languages/lemma.js'
 import { extractJson } from '@/shared/llm/json.js'
 import type { LlmAdapter, LlmCompletionInput, LlmCompletionOutput } from '@/shared/llm/llmClient.js'
 import {
@@ -618,6 +619,8 @@ async function fillFromLlm(
     return card !== null && isTaken(card)
   }
   const request = { userId, settings }
+  const isGerman = settings.targetLanguageCode === 'de-DE'
+  const matchedGermanKeys = new Set<string>()
   const findOrCreateCard = async (item: WordItem) => {
     const existing = await findCard(item)
     if (existing) return { card: existing, isNew: false }
@@ -650,7 +653,14 @@ async function fillFromLlm(
         if (selected.length >= target) break
         // An article alone is not worth a card.
         if (word.pos === 'ARTICLE') continue
-        if (picked.some((p) => p.lemma === word.lemma && p.pos === word.pos)) continue
+        if (
+          picked.some(
+            (p) =>
+              p.lemma === word.lemma &&
+              (isGerman ? (p.pos ?? null) === (word.pos ?? null) : p.pos === word.pos),
+          )
+        )
+          continue
         if (picked.some((p) => genderPairOf(p) === word.lemma)) continue
         const existing = await findCard(word)
         if ((existing && isTaken(existing)) || (await hasOtherForm(word))) {
@@ -673,9 +683,14 @@ async function fillFromLlm(
       return { rejected: [...allRejected], provider, failure: err, reused }
     }
 
+    const matchEntry = isGerman ? matchGermanEntries(picked, matchedGermanKeys) : null
     for (const item of items) {
       // The LLM may not write up exactly what was picked, so each entry is checked again.
       if (item.pos === 'ARTICLE') continue
+      if (matchEntry && matchEntry(item) === null) {
+        allRejected.add(item.lemma)
+        continue
+      }
       if (await hasOtherForm(item)) {
         allRejected.add(item.lemma)
         continue
@@ -715,6 +730,7 @@ function promptContext(settings: SettingsWithLanguages) {
     targetLanguageCode: settings.targetLanguageCode,
     targetLanguageName: settings.targetLanguage.name,
     nativeLanguageName: settings.nativeLanguage.name,
+    nativeLanguageCode: settings.nativeLanguageCode,
     cefr: settings.cefrLevel,
   }
 }
