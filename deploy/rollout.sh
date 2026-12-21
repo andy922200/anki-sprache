@@ -74,7 +74,12 @@ running_container() {
 # :running and :previous. Manually created :pinned-* tags are never touched here.
 local_tag() { printf 'anki-local/%s:%s\n' "$1" "$2"; }
 
-image_id() { docker image inspect --format '{{.Id}}' "$1" 2>/dev/null; }
+# Docker prints an empty line before it fails on a missing tag, so print only a real ID.
+image_id() {
+  local id
+  id=$(docker image inspect --format '{{.Id}}' "$1" 2>/dev/null) && [[ -n $id ]] || return 1
+  printf '%s\n' "$id"
+}
 
 # The last image that ran successfully: its :running tag, else the image of the current container.
 last_good_image() {
