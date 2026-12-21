@@ -40,8 +40,14 @@ if [ -n "$(awk -F'\t' 'NF && $3 !~ /^(success|skipped|neutral)$/' <<<"$runs")" ]
 fi
 
 # These two only run when their paths change. One that failed on an earlier push leaves those
-# commits unshipped or unchecked, even if this push did not start it at all.
-for workflow in deploy.yml app-check.yml; do
+# commits unshipped or unchecked, even if this push did not start it at all. A run of this push
+# that succeeded is already the newest, and the run listing can still lag behind it and show the
+# earlier push, so only the workflows this push did not run are looked up.
+for name in deploy app-check; do
+  if awk -F'\t' -v n="$name" '$1 == n && $3 == "success" { found = 1 } END { exit !found }' <<<"$runs"; then
+    continue
+  fi
+  workflow="$name.yml"
   last=$(gh api "repos/$repo/actions/workflows/$workflow/runs?branch=master&status=completed&per_page=1" \
     --jq '.workflow_runs[0].conclusion // "none"')
   if [ "$last" != success ] && [ "$last" != none ]; then
