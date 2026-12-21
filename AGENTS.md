@@ -73,6 +73,7 @@ pnpm monorepo：`app/`（Vue 3 SPA）+ `server/`（Fastify API + BullMQ worker�
 - 勿手動編輯 `prisma/migrations/*.sql`（歷史 migration 已上線）。
 - 勿在前端元件中硬寫中英文字串（用 i18n）。
 - 勿新增可選擴充點 / feature flag / backwards-compat shim 去支援尚未存在的需求。
+- 勿刪除或搬動 `dev-archives/`，也勿對本 repo 執行 `git clean -x` / `-X`（會連同被 Git 忽略的資料一起清掉）。該目錄是 Git 忽略的本機資料；目前 `dev-archives/v1.7.0/prod-db-dumps/` 存放 v1.7.0 Rollback 用的正式資料庫備份，**2027-01-05 00:57:38（UTC+8）之前不可刪除**，之後清理也須先取得使用者授權。其餘封存內容已另存於使用者的雲端。
 - 勿在 `server/` 跑 Prettier、或在 `app/` 跑 Biome（兩套 formatter 互踩會造成風格漂移）；`.prettierignore` 已排除 `server/`，請勿放行。
 - 勿用 `--unsafe` 套 Biome 的 unsafe fix、或對 ESLint 用 `--fix-type` 包山包海後一鍵 commit；逐條看過再 fix。
 
