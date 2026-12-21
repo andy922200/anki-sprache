@@ -187,6 +187,8 @@ docker compose exec -T postgres pg_restore -U anki -d anki_sprache --clean --if-
 
 ## 🔊 TTS 音檔
 
+單字卡與選擇題暫停顯示 IPA 音標。單字與例句仍可使用語音按鈕播放。
+
 音檔機制（合成流程、鎖、快取驗證）請見 [`backend.md`](./.agents/guides/backend.md)。
 
 ### 對照查詢

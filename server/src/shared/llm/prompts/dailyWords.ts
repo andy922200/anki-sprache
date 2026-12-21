@@ -7,10 +7,12 @@ import {
 import { Gender, PartOfSpeech } from '@/generated/prisma/enums.js'
 import { hasGenderForms } from '@/shared/languages/genderForms.js'
 import { refineIpa } from '@/shared/languages/ipa.js'
+import { capitalizeGermanNoun, isGeneratedLemmaForm } from '@/shared/languages/lemma.js'
 import { isOffNativeWriting } from '@/shared/languages/nativeWriting.js'
 import { isOffVariety, targetLanguageForPrompt } from '@/shared/languages/varieties.js'
 import { LLM_REQUEST_TIMEOUT_MS } from '@/shared/llm/limits.js'
 import { genderSchema, partOfSpeechSchema } from '@/shared/schemas/enums.js'
+import { faithfulTranslationRule, progressiveExamples } from './promptGuidance.js'
 
 // Per-language convention for how an LLM-emitted lemma should look.
 // Adding a new language = appending one entry below; the factory functions
@@ -97,11 +99,13 @@ export function normalizeIpa(raw: string | null | undefined): string | null {
   return `/${inner}/`
 }
 
+const LEMMA_MAX_LENGTH = 60
+
 const baseFields = {
-  lemma: z.string().min(1).max(60),
+  lemma: z.string().min(1).max(LEMMA_MAX_LENGTH),
   pos: partOfSpeechSchema.nullable().optional(),
   gender: genderSchema.nullable().optional(),
-  ipa: z.string().max(80).nullable().optional(),
+  ipa: z.string().max(80).nullable().optional().catch(null),
   translation: z.string().min(1).max(200),
   sentences: z
     .array(
@@ -120,26 +124,38 @@ function splitNounArticle(lemma: string, pos: string | null | undefined, conv: L
   return m ? { article: m[1]!, noun: m[2]!.trim() } : null
 }
 
-export function buildWordItemSchema(targetLanguageCode: string) {
-  const conv = getConvention(targetLanguageCode)
+export function normalizeGeneratedLemma(
+  language: string,
+  raw: string,
+  pos: string | null | undefined,
+) {
+  if (raw.length > LEMMA_MAX_LENGTH || /\p{C}/u.test(raw)) return null
+  const nfc = raw.normalize('NFC').trim()
+  const conv = getConvention(language)
+  const split = splitNounArticle(nfc, pos, conv)
+  const word = split?.noun ?? nfc
+  const lemma = language === 'de-DE' && pos === 'NOUN' ? capitalizeGermanNoun(word) : word
+  if (
+    lemma.length === 0 ||
+    lemma.length > LEMMA_MAX_LENGTH ||
+    !isGeneratedLemmaForm(language, lemma, pos === 'NUMERAL')
+  )
+    return null
+  return { lemma, articleGender: split ? (conv.toGender?.(split.article) ?? null) : undefined }
+}
 
-  // Defense in depth: even with the prompt rule, models occasionally emit
-  // "die Stadt" for a noun lemma or "[fɛɐ̯]" for an IPA. The transform strips
-  // the article (so the (languageCode, lemma, pos) unique constraint dedups)
-  // and normalizes IPA to /…/ so DB never sees mixed conventions. `refineIpa` then applies the
-  // language's own notation and drops an IPA that cannot be the word's.
-  return z.object(baseFields).transform((item) => {
-    const ipa = refineIpa(targetLanguageCode, item.lemma, normalizeIpa(item.ipa))
-    const split = splitNounArticle(item.lemma, item.pos, conv)
-    if (!split) {
-      return { ...item, ipa }
+export function buildWordItemSchema(targetLanguageCode: string) {
+  return z.object(baseFields).transform((item, ctx) => {
+    const word = normalizeGeneratedLemma(targetLanguageCode, item.lemma, item.pos)
+    if (!word) {
+      ctx.addIssue({ code: 'custom', path: ['lemma'], message: 'Invalid lemma form' })
+      return z.NEVER
     }
-    const inferredGender = conv.toGender ? conv.toGender(split.article) : null
     return {
       ...item,
-      ipa,
-      lemma: split.noun,
-      gender: item.gender ?? inferredGender ?? null,
+      lemma: word.lemma,
+      gender: word.articleGender === undefined ? item.gender : (item.gender ?? word.articleGender),
+      ipa: refineIpa(targetLanguageCode, word.lemma, normalizeIpa(item.ipa)),
     }
   })
 }
@@ -234,13 +250,15 @@ export const WORD_ENTRIES_JSON_SCHEMA = {
 }
 
 export function buildCandidateResponseSchema(targetLanguageCode: string) {
-  const conv = getConvention(targetLanguageCode)
-  // One odd entry in a long list is dropped rather than failing the whole request.
   const entry = candidateSchema
-    .transform((word) => ({
-      ...word,
-      lemma: splitNounArticle(word.lemma, word.pos, conv)?.noun ?? word.lemma,
-    }))
+    .transform((word, ctx) => {
+      const normalized = normalizeGeneratedLemma(targetLanguageCode, word.lemma, word.pos)
+      if (!normalized) {
+        ctx.addIssue({ code: 'custom', path: ['lemma'], message: 'Invalid lemma form' })
+        return z.NEVER
+      }
+      return { ...word, lemma: normalized.lemma }
+    })
     .refine((word) => !isOffVariety(targetLanguageCode, word.lemma))
     .nullable()
     .catch(null)
@@ -286,12 +304,17 @@ export function buildCandidateWordsPrompt(
 ) {
   const target = targetLanguageForPrompt(params.targetLanguageCode, params.targetLanguageName)
   const exclude = params.excludeLemmas
+  const germanRule =
+    params.targetLanguageCode === 'de-DE'
+      ? '\n- German nouns must be capitalized, without articles. Preserve valid special letters and compounds. Use the correct part of speech.'
+      : ''
   const genderFormRule = hasGenderForms(params.targetLanguageCode)
     ? '\n- Adjectives and interjections: only the masculine form (e.g. "obrigado", never "obrigada")'
     : ''
 
   const user = `List exactly ${params.count} ${target.name} lemmas suitable for CEFR ${params.cefr}.
-Spread them over many different everyday topics.
+Prefer the target level. Only use vocabulary one CEFR level below when appropriate; for A1 use A1 only. Aim for varied topics and uses suited to the target level.
+For a familiar lemma, its advanced sense or collocation must be appropriate to this level.
 
 Return a JSON object with shape:
 { "words": [ { "lemma": "string (dictionary form)", "pos": "${POS_CHOICES}" } ] }
@@ -299,7 +322,7 @@ Return a JSON object with shape:
 Rules:
 - Lemma is the dictionary form; do not prefix with articles or particles
 - Do not list articles (words like "the" and "a")${genderFormRule}
-- Lowercase unless orthography requires otherwise
+- Lowercase unless orthography requires otherwise${germanRule}
 - Avoid these lemmas: ${exclude.length ? exclude.join(', ') : '(none)'}
 - Return ONLY the JSON object, no prose, no code fences.`
 
@@ -307,7 +330,9 @@ Rules:
 }
 
 /** Second request: the full entries for the words that were picked. */
-export function buildDailyWordsPrompt(params: PromptContext & { words: CandidateWord[] }) {
+export function buildDailyWordsPrompt(
+  params: PromptContext & { nativeLanguageCode: string; words: CandidateWord[] },
+) {
   const target = targetLanguageForPrompt(params.targetLanguageCode, params.targetLanguageName)
   const conv = getConvention(params.targetLanguageCode)
   const articleRule = conv.promptRule
@@ -317,7 +342,7 @@ export function buildDailyWordsPrompt(params: PromptContext & { words: Candidate
     .map((w) => (w.pos ? `- ${w.lemma} (${w.pos})` : `- ${w.lemma}`))
     .join('\n')
 
-  const user = `Write vocabulary entries for exactly these ${target.name} lemmas, keeping each lemma and part of speech as listed:
+  const user = `Write vocabulary entries for exactly these ${target.name} lemmas, keeping their order and matching each listed lemma and part of speech:
 ${wordList}
 
 Return a JSON object with shape:
@@ -337,8 +362,10 @@ Return a JSON object with shape:
 }
 
 Rules:
-- Give exactly ${EXAMPLES_PER_LEVEL_TARGET} example sentences per word, each under 20 words
-- IPA: phonemic notation wrapped in /.../, e.g. /ʃtat/, /fɛɐ̯ˈɡaŋənhaɪ̯t/. Never use [...] (phonetic).
+- Give exactly ${EXAMPLES_PER_LEVEL_TARGET} example sentences per word, each under 20 words. ${progressiveExamples(params.cefr)}
+- Use a sense suited to the target level or one level below (A1 stays A1). An advanced sense or collocation must be evident in its use.
+- ${faithfulTranslationRule(params.nativeLanguageCode)}
+- IPA: phonemic notation wrapped in /.../, e.g. /ʃtat/, /fɛɐ̯ˈɡaŋənhaɪ̯t/. Use the target variety and the intended sense; return null if uncertain. Never use [...] (phonetic).
 ${articleRule}
 - Non-noun lemmas: lowercase unless orthography requires otherwise
 - Return ONLY the JSON object, no prose, no code fences.`

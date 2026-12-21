@@ -22,6 +22,7 @@ export function createOpenAIAdapter(
           client.chat.completions.create(
             {
               model,
+              ...(model === 'gpt-6-luna' ? { reasoning_effort: 'none' } : {}),
               response_format: { type: 'json_object' },
               max_completion_tokens: maxTokens,
               messages: [

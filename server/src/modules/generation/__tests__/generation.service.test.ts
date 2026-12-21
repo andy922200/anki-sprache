@@ -28,7 +28,7 @@ const complete = async (input: { system: string; user: string; jsonSchema?: obje
   // A request either names the words to write up, or says how many to come up with.
   const named = [...input.user.matchAll(/^- (\S+) \(([A-Z]+)\)$/gm)].map((m) => `${m[1]}:${m[2]}`)
   const howMany = Number(input.user.match(/(?:Produce|List) exactly (\d+)/)?.[1])
-  const next = named.length
+  const next = input.user.startsWith('Write vocabulary entries')
     ? (entryScript.shift() ?? named)
     : favourites
       ? favourites.slice(0, howMany)
@@ -706,6 +706,153 @@ describe('candidate words not worth a card', () => {
 
     expect(result.cardIds).toEqual(['new-casa'])
     expect(result.rejectedLemmas).toEqual([])
+  })
+})
+
+describe('German full-entry matching', () => {
+  function germanDeck(count = 2) {
+    script = []
+    const fixture = setup()
+    fixture.prisma.userSettings.findUnique.mockResolvedValue({
+      targetLanguageCode: 'de-DE',
+      nativeLanguageCode: 'en-US',
+      cefrLevel: 'A2',
+      dailyNewCount: count,
+      targetLanguage: { enabled: true, name: 'German' },
+      nativeLanguage: { name: 'English' },
+    })
+    return fixture
+  }
+
+  function replyWith(words: { lemma: string; pos?: string | null }[]): Reply {
+    return {
+      raw: JSON.stringify({
+        words: words.map((word) => ({
+          ...word,
+          translation: word.lemma,
+          sentences: [{ text: 'Das ist ein Testsatz.', translation: 'This is a test sentence.' }],
+        })),
+      }),
+    }
+  }
+
+  it('matches noun capitalization while storing the formal full-entry spelling', async () => {
+    const { daily, prisma } = germanDeck(3)
+    script = [['die wohnung:NOUN', 'u-bahn:NOUN', 'e-mail:NOUN'], []]
+    entryScript = [['Wohnung:NOUN', 'U-Bahn:NOUN', 'E-Mail:NOUN']]
+
+    await expect(daily()).resolves.toMatchObject({
+      cardIds: ['new-Wohnung', 'new-U-Bahn', 'new-E-Mail'],
+    })
+    expect(entryRequests()[0]?.user).toContain('- U-bahn (NOUN)')
+    expect(entryRequests()[0]?.user).toContain('- E-mail (NOUN)')
+    expect(prisma.vocabularyCard.create.mock.calls.map(([{ data }]) => data.lemma)).toEqual([
+      'Wohnung',
+      'U-Bahn',
+      'E-Mail',
+    ])
+  })
+
+  it('turns down unrequested, wrong POS and duplicate entries, then fills the remaining slots', async () => {
+    const { daily, prisma, rememberedRejections } = germanDeck(3)
+    script = [
+      replyWith([
+        { lemma: 'essen', pos: 'VERB' },
+        { lemma: 'Testfall' },
+        { lemma: 'u-bahn', pos: 'NOUN' },
+      ]),
+      ['e-mail:NOUN'],
+    ]
+    entryScript = [
+      replyWith([
+        { lemma: 'Essen', pos: 'NOUN' },
+        { lemma: 'Testfall', pos: 'NOUN' },
+        { lemma: 'S-Bahn', pos: 'NOUN' },
+        { lemma: 'essen', pos: 'VERB' },
+        { lemma: 'essen', pos: 'VERB' },
+        { lemma: 'Testfall', pos: null },
+      ]),
+      ['E-Mail:NOUN'],
+    ]
+
+    await expect(daily()).resolves.toMatchObject({
+      cardIds: ['new-essen', 'new-Testfall', 'new-E-Mail'],
+    })
+    expect(entryRequests()).toHaveLength(2)
+    expect(prisma.vocabularyCard.create).toHaveBeenCalledTimes(3)
+    expect(rememberedRejections()).toEqual(expect.arrayContaining(['Essen', 'Testfall', 'S-Bahn']))
+  })
+
+  it('does not assign a full entry to either colliding candidate', async () => {
+    const { daily, prisma, rememberedRejections } = germanDeck()
+    script = [['u-bahn:NOUN', 'U-Bahn:NOUN'], ['wohnung:NOUN']]
+    entryScript = [['U-Bahn:NOUN'], ['Wohnung:NOUN']]
+
+    await expect(daily()).resolves.toMatchObject({ cardIds: ['new-Wohnung'], short: true })
+    expect(entryRequests()[0]?.user).toContain('- U-bahn (NOUN)\n- U-Bahn (NOUN)')
+    expect(prisma.vocabularyCard.create).toHaveBeenCalledTimes(1)
+    expect(rememberedRejections()).toContain('U-Bahn')
+  })
+
+  it.each([
+    ['maße', 'Masse'],
+    ['züge', 'Zuge'],
+    ['u‑bahn', 'U-Bahn'],
+    ['u-bahn', 'S-Bahn'],
+  ])('distinguishes different spellings (%s, %s)', async (candidate, entry) => {
+    const { daily, prisma } = germanDeck(1)
+    script = [[`${candidate}:NOUN`], []]
+    entryScript = [[`${entry}:NOUN`]]
+
+    await expect(daily()).rejects.toBeInstanceOf(NoNewWordsError)
+    expect(prisma.vocabularyCard.create).not.toHaveBeenCalled()
+  })
+
+  it('requires exact capitalization for a non-noun or an unknown part of speech', async () => {
+    const { daily, prisma } = germanDeck()
+    script = [replyWith([{ lemma: 'fahren', pos: 'VERB' }, { lemma: 'testfall' }]), []]
+    entryScript = [replyWith([{ lemma: 'Fahren', pos: 'VERB' }, { lemma: 'Testfall' }])]
+
+    await expect(daily()).rejects.toBeInstanceOf(NoNewWordsError)
+    expect(prisma.vocabularyCard.create).not.toHaveBeenCalled()
+  })
+
+  it('does not adopt the same candidate in a different case during the follow-up', async () => {
+    const { daily, prisma } = germanDeck()
+    script = [['u-bahn:NOUN'], ['u-bahn:NOUN']]
+    entryScript = [['U-Bahn:NOUN'], ['U-bahn:NOUN']]
+
+    await expect(daily()).resolves.toMatchObject({ cardIds: ['new-U-Bahn'], short: true })
+    expect(entryRequests()).toHaveLength(2)
+    expect(prisma.vocabularyCard.create).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([false, true])(
+    'rechecks the formal card identity before adopting it (owned: %s)',
+    async (owned) => {
+      const { daily, prisma } = germanDeck(1)
+      script = [['u-bahn:NOUN'], []]
+      entryScript = [['U-Bahn:NOUN', 'U-bahn:NOUN']]
+      prisma.vocabularyCard.findFirst.mockImplementation(async ({ where }) =>
+        where.lemma === 'U-Bahn' || where.id === 'shared' ? { id: 'shared' } : null,
+      )
+      if (owned) prisma.userCardState.findMany.mockResolvedValue([{ cardId: 'shared' }])
+
+      if (owned) await expect(daily()).rejects.toBeInstanceOf(NoNewWordsError)
+      else await expect(daily()).resolves.toMatchObject({ cardIds: ['shared'] })
+      expect(prisma.vocabularyCard.findFirst).toHaveBeenCalledWith({
+        where: { languageCode: 'de-DE', lemma: 'U-Bahn', partOfSpeech: 'NOUN' },
+      })
+      expect(prisma.vocabularyCard.create).not.toHaveBeenCalled()
+    },
+  )
+
+  it('keeps the existing non-German adoption policy', async () => {
+    const { daily } = setup()
+    script = [['caderno:NOUN'], []]
+    entryScript = [['livraria:NOUN']]
+
+    await expect(daily()).resolves.toMatchObject({ cardIds: ['new-livraria'], short: true })
   })
 })
 

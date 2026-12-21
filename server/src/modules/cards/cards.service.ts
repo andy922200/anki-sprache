@@ -117,6 +117,7 @@ export async function ensureCardExamples(
       targetLanguageCode: settings.targetLanguageCode,
       targetLanguageName: settings.targetLanguage.name,
       nativeLanguageName: settings.nativeLanguage.name,
+      nativeLanguageCode: native,
       cefr: cefrLevel,
       lemma: gaps.lemma.slice(0, 60),
       partOfSpeech: gaps.partOfSpeech,
