@@ -16,8 +16,6 @@ const settings: UserSettingsDto = {
   cefrLevel: 'A1',
   dailyNewCount: 5,
   maxDueCards: 50,
-  preferredLlmProvider: null,
-  preferredLlmModel: null,
   theme: 'SYSTEM',
   uiLanguage: 'ZH_TW',
 }

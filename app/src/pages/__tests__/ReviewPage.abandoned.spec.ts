@@ -27,7 +27,7 @@ const bareCard: CardDto = {
   gender: null,
   article: null,
   ipa: null,
-  translation: 'house',
+  translation: '',
   cefrLevel: 'A1',
   audioUrl: null,
   examples: [],
@@ -136,6 +136,14 @@ describe('ReviewPage requests that fail', () => {
     await requests[1]?.fail(failure.status)
 
     expect(wrapper.find('[role="alert"] p').text()).toBe(failure.toast)
+  })
+
+  it('still shows a readable flip card when the example service is unavailable', async () => {
+    const wrapper = await openReview()
+    await requests[0]?.succeed([{ ...bareCard, translation: 'house' }])
+    await requests[1]?.fail(424, 'LLM_MATERIAL_UNAVAILABLE')
+    expect(wrapper.find('flip-card-stub').exists()).toBe(true)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
   it.each(failures)('says nothing when the due queue hits $name after leaving', async (failure) => {

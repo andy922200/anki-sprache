@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import jwt from 'jsonwebtoken'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { buildApp } from '@/app.js'
@@ -17,6 +18,7 @@ vi.mock('@/config/env.config.js', () => ({
     CORS_ORIGIN: 'http://localhost:5173',
     COOKIE_DOMAIN: 'localhost',
     GOOGLE_CLIENT_ID: 'test-client',
+    JWT_ACCESS_SECRET: 'change-me-test-access-secret-0000',
     R2_ACCOUNT_ID: 'test',
     R2_ACCESS_KEY_ID: 'test',
     R2_SECRET_ACCESS_KEY: 'test',
@@ -145,11 +147,10 @@ describe('API docs', () => {
     expect(paths['/me/'].get.responses['200'].content['application/json'].schema).toMatchObject({
       properties: { email: { type: 'string', format: 'email' } },
     })
-    expect(paths['/me/llm-keys/{provider}'].put.parameters).toEqual([
-      expect.objectContaining({ in: 'path', name: 'provider', required: true }),
-    ])
+    expect(Object.keys(paths).filter((path) => path.startsWith('/me/llm-keys'))).toEqual([])
     expect(paths['/generate/today'].post.parameters).toEqual([
       expect.objectContaining({ in: 'query', name: 'force', schema: { type: 'string' } }),
+      expect.objectContaining({ in: 'query', name: 'deckVersion', required: false }),
     ])
   })
 
@@ -162,6 +163,15 @@ describe('API docs', () => {
       nativeLanguageCode: { type: 'string', enum: ['zh-TW'] },
       uiLanguage: { type: 'string', enum: ['ZH_TW'] },
     })
+    const settings = paths['/me/settings/']
+    for (const properties of [
+      schema.properties,
+      settings.get.responses['200'].content['application/json'].schema.properties,
+      settings.patch.responses['200'].content['application/json'].schema.properties,
+    ]) {
+      expect(properties).not.toHaveProperty('preferredLlmProvider')
+      expect(properties).not.toHaveProperty('preferredLlmModel')
+    }
   })
 
   it('reports the package version, which each release bumps', async () => {
@@ -176,6 +186,30 @@ describe('API docs', () => {
     expect(res.statusCode).toBe(200)
     expect(res.body).toMatch(/^openapi: 3\./)
   })
+})
+
+describe('retired key routes', () => {
+  it.each(['GET', 'PUT', 'DELETE'] as const)(
+    'returns 404 for %s without echoing a key',
+    async (method) => {
+      const marker = 'change-me-synthetic-retired-key'
+      const token = jwt.sign(
+        { userId: 'test-user', email: 'test@example.test', type: 'access' },
+        'change-me-test-access-secret-0000',
+      )
+      for (const headers of [{}, { authorization: `Bearer ${token}` }]) {
+        const res = await app.inject({
+          method,
+          url: method === 'GET' ? '/me/llm-keys' : '/me/llm-keys/OPENAI',
+          headers,
+          ...(method === 'PUT' ? { payload: { apiKey: marker } } : {}),
+        })
+        expect(res.statusCode).toBe(404)
+        expect(res.body).not.toContain(marker)
+        expect(res.json().error).toBe('NotFound')
+      }
+    },
+  )
 })
 
 describe('API docs authorization', () => {

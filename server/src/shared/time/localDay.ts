@@ -28,8 +28,3 @@ export function localDateFor(tz: string, now: Date): string {
 export function generationDateFor(tz: string, now: Date): Date {
   return new Date(`${localDateFor(tz, now)}T00:00:00.000Z`)
 }
-
-/** Hour of day (0-23) of `now` in `tz`. */
-export function localHourFor(tz: string, now: Date): number {
-  return inZone(tz, now).hour()
-}

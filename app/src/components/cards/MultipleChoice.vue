@@ -66,7 +66,6 @@ function shuffle<T>(arr: T[]): T[] {
           :fetcher="() => fetchLemmaAudio(card.id)"
         />
       </div>
-      <p v-if="card.ipa" class="mt-2 text-sm text-ink-muted">{{ card.ipa }}</p>
     </div>
     <ul class="grid gap-3 md:grid-cols-2">
       <li v-for="opt in options" :key="opt.id">

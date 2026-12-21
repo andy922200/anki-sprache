@@ -15,8 +15,8 @@
                                               ▼ BullMQ                    │
                                      ┌──────────────┐                     │
                                      │  worker      │ ───────────────────┘
-                                     │  BullMQ      │  （每小時 fan-out、
-                                     └──────────────┘   每使用者當地 04:00 生成）
+                                     │  BullMQ      │  （按需生成、
+                                     └──────────────┘   每小時清理 Refresh Token）
 ```
 
 部署拓樸、步驟與備份見 [README](../../README.md) 的部署章節，修改部署設定時要守的規則見 [deployment.md](./deployment.md)。
@@ -30,7 +30,7 @@
 | Backend | Fastify 5.12、Prisma 7（Rust-free + driver adapter）、PostgreSQL 18、Redis 7、BullMQ 6、ts-fsrs 6.0、Zod 4、Pino 10、jsonwebtoken 9 |
 | LLM SDKs | `@anthropic-ai/sdk` 1、`openai` 7、`@google/genai` 3、`google-auth-library` 11 |
 | 音檔 | Google Cloud Text-to-Speech（REST）、Cloudflare R2（經 `@aws-sdk/client-s3`） |
-| 安全 | `@fastify/helmet`、`@fastify/cors` 11、`@fastify/rate-limit`、`@fastify/cookie`、AES-256-GCM |
+| 安全 | `@fastify/helmet`、`@fastify/cors` 11、`@fastify/rate-limit`、`@fastify/cookie` |
 | 風格 / Lint | ESLint 10 + Prettier 3.10（前端）、Biome 2（後端）、EditorConfig |
 | 測試 | Vitest 5、happy-dom 21（前端）|
 | 容器 | Docker Compose（dev：postgres + redis） |
@@ -41,10 +41,10 @@
 anki-sprache/
 ├── app/                    # Vue 3 SPA
 │   └── src/
-│       ├── pages/          # 7 個頁面元件（含 404）
+│       ├── pages/          # 頁面元件（含 404）
 │       ├── components/     # layout / cards / common
 │       ├── stores/         # Pinia: auth / cards / settings / ui
-│       ├── api/            # 8 個 API client 模組
+│       ├── api/            # API client 模組
 │       ├── composables/    # useAxios / useTheme / useTimezoneOptions
 │       ├── i18n/locales/   # en.json、zh-TW.json
 │       ├── router/         # 路由 + 守衛
@@ -58,10 +58,9 @@ anki-sprache/
 │   │   ├── worker.ts       # BullMQ worker 入口
 │   │   ├── config/         # env.config.ts（Zod 校驗的環境變數）、limits.config.ts（產品限制常數）、rate-limit.config.ts（速率限制）
 │   │   ├── generated/      # `prisma generate` 產物（gitignored，build 時自動產生）
-│   │   ├── modules/        # auth / users / settings / llmKeys / languages / cards / audio / reviews / generation
+│   │   ├── modules/        # auth / users / settings / languages / cards / audio / reviews / generation
 │   │   └── shared/
 │   │       ├── audio/pruneExamples.ts   # 裁剪例句並清理 R2 音檔（cards / generation 共用）
-│   │       ├── crypto/aesGcm.ts
 │   │       ├── languages/articles.ts  # 各語言的冠詞對照（卡片 DTO 的 `article`、TTS 唸的冠詞共用）
 │   │       ├── fsrs/scheduler.ts
 │   │       ├── llm/        # adapters + prompts + retry
@@ -92,6 +91,6 @@ anki-sprache/
 - **ts-fsrs 6 仍用舊的 `FSRS` 類別**：它在 6 標為 deprecated，但仍是 FSRS-6 模型，排程結果與 5 相同（升級時以 75,000 次評分比對過：只有學習中的 HARD 早 30 秒、間隔不再超過 `maximum_interval`，fuzz 的隨機偏移換了種子）。若日後改用新的 `DefaultScheduler`，要明確選模型，預設可能不是 FSRS-6，排程會變。
 - **TypeScript 停在 6**：`typescript-eslint` 只支援到 6.0。**`@types/node` 停在 24**：跟著執行環境的 Node 版本。
 - **Anthropic 不送 `temperature`**：`@anthropic-ai/sdk` 1.x 用的 API 版本 `2026-10-21` 收到它會回 400（Claude 4.7 以後的模型也只收預設值）；`adapters/anthropic.ts` 勿比照 OpenAI / Google 加回去。
-- **`@google/genai`**：預設打 `v1` 端點，`shared/llm/adapters/google.ts` 刻意固定 `v1beta`（使用者可自訂模型，preview 模型只在 `v1beta`）。不給 `retryOptions`，重試只走 `retryable()`。
+- **`@google/genai`**：預設打 `v1` 端點，`shared/llm/adapters/google.ts` 刻意固定 `v1beta`（代管模型可能選用 preview 型號，這類模型只在 `v1beta`）。SDK 限制一次請求並禁用自動續接，重試走 `retryable()`。
 - **`pnpm-workspace.yaml` 的 `overrides`**：`effect`（Prisma 鎖死版本）、`js-beautify` 的 `glob`、`editorconfig` 的 `minimatch` 是為了安全告警而強制指定，上游收得下修正版後就拿掉。升級 Prisma 時要確認 `effect` 那條是否還需要，並實際啟動一次正式映像（啟動指令會跑 `prisma migrate deploy`）。
 - **Tailwind CSS 4** 已 GA，不再是 beta。

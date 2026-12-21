@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   generateMore: vi.fn(),
   getDue: vi.fn(),
   getToday: vi.fn(),
-  listKeys: vi.fn(),
   getSettings: vi.fn(),
   patchMe: vi.fn(),
   browserTimezone: vi.fn(),
@@ -23,7 +22,6 @@ vi.mock('@/api/generation.api', () => ({
   generateToday: vi.fn(),
 }))
 vi.mock('@/api/cards.api', () => ({ getDue: mocks.getDue, getToday: mocks.getToday }))
-vi.mock('@/api/llmKeys.api', () => ({ listKeys: mocks.listKeys }))
 vi.mock('@/api/settings.api', () => ({ getSettings: mocks.getSettings }))
 vi.mock('@/api/users.api', () => ({ patchMe: mocks.patchMe }))
 vi.mock('@/utils/browserTimezone', () => ({ browserTimezone: mocks.browserTimezone }))
@@ -52,8 +50,6 @@ const settings: UserSettingsDto = {
   cefrLevel: 'A1',
   dailyNewCount: 5,
   maxDueCards: 50,
-  preferredLlmProvider: 'OPENAI',
-  preferredLlmModel: null,
   theme: 'SYSTEM',
   uiLanguage: 'EN',
 }
@@ -80,11 +76,8 @@ async function mountDashboard(opts: {
   })
   mocks.getDue.mockResolvedValue(opts.due)
   mocks.getToday.mockResolvedValue(opts.today ?? [])
-  mocks.listKeys.mockResolvedValue([
-    { provider: 'OPENAI', keyFingerprint: '…abcd', updatedAt: '2026-11-17T00:00:00Z' },
-  ])
   const wrapper = mount(DashboardPage, {
-    global: { plugins: [i18n], stubs: { LlmSetupCard: true } },
+    global: { plugins: [i18n] },
   })
   await flushPromises()
   return wrapper

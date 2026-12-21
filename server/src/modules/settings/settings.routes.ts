@@ -3,12 +3,7 @@ import { z } from 'zod'
 import { MAX_DAILY_NEW_COUNT, MAX_DUE_CARDS } from '@/config/limits.config.js'
 import type { UserSettings } from '@/generated/prisma/client.js'
 import { invalidateDueCards } from '@/shared/cache/dueCards.js'
-import {
-  cefrSchema,
-  llmProviderSchema,
-  themeSchema,
-  uiLanguageSchema,
-} from '@/shared/schemas/enums.js'
+import { cefrSchema, themeSchema, uiLanguageSchema } from '@/shared/schemas/enums.js'
 
 const settingsDto = z.object({
   targetLanguageCode: z.string(),
@@ -16,8 +11,6 @@ const settingsDto = z.object({
   cefrLevel: cefrSchema,
   dailyNewCount: z.number().int().min(1).max(MAX_DAILY_NEW_COUNT),
   maxDueCards: z.number().int().min(1).max(MAX_DUE_CARDS),
-  preferredLlmProvider: llmProviderSchema.nullable(),
-  preferredLlmModel: z.string().nullable(),
   theme: themeSchema,
   uiLanguage: uiLanguageSchema,
 })
@@ -33,8 +26,6 @@ const patchSettingsSchema = z.object({
   cefrLevel: cefrSchema.optional(),
   dailyNewCount: z.number().int().min(1).max(MAX_DAILY_NEW_COUNT).optional(),
   maxDueCards: z.number().int().min(1).max(MAX_DUE_CARDS).optional(),
-  preferredLlmProvider: llmProviderSchema.nullable().optional(),
-  preferredLlmModel: z.string().max(100).nullable().optional(),
   theme: themeSchema.optional(),
   uiLanguage: z.literal('ZH_TW').optional(),
 })
@@ -55,6 +46,8 @@ export const settingsRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const userId = req.user!.userId
       const prev = await app.prisma.userSettings.findUniqueOrThrow({ where: { userId } })
+      if (Object.keys(req.body).length === 0) return toDto(prev)
+
       const targetChanged =
         req.body.targetLanguageCode !== undefined &&
         req.body.targetLanguageCode !== prev.targetLanguageCode
@@ -81,14 +74,9 @@ export const settingsRoutes: FastifyPluginAsyncZod = async (app) => {
       ) {
         throw app.httpErrors.badRequest('Target language must differ from native language')
       }
-      // Normalize empty strings to null so adapter defaults apply.
-      const data = { ...req.body }
-      if (typeof data.preferredLlmModel === 'string' && data.preferredLlmModel.trim() === '') {
-        data.preferredLlmModel = null
-      }
       const s = await app.prisma.userSettings.update({
         where: { userId },
-        data,
+        data: req.body,
       })
       const dueCacheStale =
         (req.body.targetLanguageCode && req.body.targetLanguageCode !== prev.targetLanguageCode) ||
@@ -107,8 +95,6 @@ function toDto(s: UserSettings) {
     cefrLevel: s.cefrLevel,
     dailyNewCount: s.dailyNewCount,
     maxDueCards: s.maxDueCards,
-    preferredLlmProvider: s.preferredLlmProvider,
-    preferredLlmModel: s.preferredLlmModel,
     theme: s.theme,
     uiLanguage: s.uiLanguage,
   }

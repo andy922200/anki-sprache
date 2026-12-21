@@ -1,7 +1,7 @@
 import sensible from '@fastify/sensible'
 import Fastify from 'fastify'
 import { describe, expect, it, vi } from 'vitest'
-import { LlmRequestError } from '@/shared/llm/errors.js'
+import { toLlmRequestError } from '@/shared/llm/errors.js'
 
 vi.mock('@/config/env.config.js', () => ({ isDev: false, env: {} }))
 
@@ -68,17 +68,18 @@ describe('errorHandler', () => {
   })
 
   it('records why an LLM call failed without changing the 424 body', async () => {
-    const upstream = Object.assign(new Error('Resource has been exhausted'), { status: 503 })
+    const upstream = Object.assign(new Error('change-me-leaked-sdk-header'), { status: 503 })
     const { app, lines } = await setup(() => {
-      throw new LlmRequestError(424, 'LLM_UPSTREAM_ERROR', { cause: upstream })
+      throw toLlmRequestError(upstream)
     })
 
     const res = await app.inject({ method: 'GET', url: '/boom' })
 
     expect(res.statusCode).toBe(424)
-    expect(res.json().message).toBe('LLM_UPSTREAM_ERROR')
+    expect(res.json().message).toBe('LLM_MATERIAL_UNAVAILABLE')
     const logged = lines.find((l) => l.level === PINO_WARN)
-    expect(logged?.cause).toMatchObject({ status: 503, message: 'Resource has been exhausted' })
+    expect(logged).toMatchObject({ code: 'LLM_UPSTREAM_ERROR' })
+    expect(JSON.stringify(lines)).not.toContain('change-me-leaked-sdk-header')
   })
 })
 

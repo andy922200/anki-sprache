@@ -22,8 +22,6 @@ const stored = {
   cefrLevel: 'A1',
   dailyNewCount: 5,
   maxDueCards: 50,
-  preferredLlmProvider: null,
-  preferredLlmModel: null,
   theme: 'SYSTEM',
   uiLanguage: 'ZH_TW',
 }
@@ -154,6 +152,54 @@ describe('PATCH /me/settings fixed native language and UI language', () => {
 
     expect(res.statusCode).toBe(200)
     expect(prisma.userSettings.update).toHaveBeenCalledOnce()
+  })
+})
+
+describe('PATCH /me/settings retired preferences', () => {
+  const legacyPreferences = { preferredLlmProvider: 'OPENAI', preferredLlmModel: 'old-model' }
+  const emptyPreferences = { preferredLlmProvider: null, preferredLlmModel: null }
+
+  it.each([legacyPreferences, emptyPreferences])(
+    'discards retired preferences before updating valid settings',
+    async (preferences) => {
+      const { app, prisma } = await setup()
+      const res = await patch(app, { ...preferences, dailyNewCount: 8 })
+
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).not.toHaveProperty('preferredLlmProvider')
+      expect(res.json()).not.toHaveProperty('preferredLlmModel')
+      expect(prisma.userSettings.update).toHaveBeenCalledExactlyOnceWith({
+        where: { userId: 'u1' },
+        data: { dailyNewCount: 8 },
+      })
+      await app.close()
+    },
+  )
+
+  it.each([legacyPreferences, emptyPreferences])(
+    'returns the current settings without writing when only retired preferences are sent',
+    async (preferences) => {
+      const { app, prisma, redis } = await setup()
+      const res = await patch(app, preferences)
+      const current = await app.inject({ url: '/me/settings' })
+
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toEqual(current.json())
+      expect(res.json()).not.toHaveProperty('preferredLlmProvider')
+      expect(res.json()).not.toHaveProperty('preferredLlmModel')
+      expect(prisma.userSettings.update).not.toHaveBeenCalled()
+      expect(redis.incr).not.toHaveBeenCalled()
+      await app.close()
+    },
+  )
+
+  it('still rejects invalid learning settings in a legacy payload', async () => {
+    const { app, prisma } = await setup()
+    const res = await patch(app, { ...legacyPreferences, dailyNewCount: 0 })
+
+    expect(res.statusCode).toBe(400)
+    expect(prisma.userSettings.update).not.toHaveBeenCalled()
+    await app.close()
   })
 })
 

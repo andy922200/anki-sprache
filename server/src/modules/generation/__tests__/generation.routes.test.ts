@@ -2,8 +2,16 @@ import sensible from '@fastify/sensible'
 import Fastify from 'fastify'
 import { serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Env } from '@/config/env.config.js'
 
-vi.mock('@/config/env.config.js', () => ({ isDev: true, env: {} }))
+const { env, getManagedLlmAdapter } = vi.hoisted(() => ({
+  env: { managedLlm: undefined } as Pick<Env, 'managedLlm'>,
+  getManagedLlmAdapter: vi.fn(() => {
+    throw new Error('unexpected Managed LLM call')
+  }),
+}))
+vi.mock('@/config/env.config.js', () => ({ isDev: true, env }))
+vi.mock('@/shared/llm/managed-llm.js', () => ({ getManagedLlmAdapter }))
 vi.mock('@/shared/plugins/bullmq.plugin.js', () => ({ QUEUE_NAMES: {} }))
 
 const { generationRoutes } = await import('../generation.routes.js')
@@ -11,8 +19,6 @@ const { generationRoutes } = await import('../generation.routes.js')
 const EXISTING_LOG = { id: 'log1', cardIds: ['c1', 'c2'], provider: 'GOOGLE' }
 
 async function setup(opts: {
-  provider: string | null
-  hasKey: boolean
   timezone?: string
   languageEnabled?: boolean
   recentFailure?: string
@@ -28,46 +34,61 @@ async function setup(opts: {
       findFirst: vi.fn(async () => (opts.recentFailure ? { errorCode: opts.recentFailure } : null)),
     },
     userSettings: {
-      findUnique: vi.fn(async () => ({
-        preferredLlmProvider: opts.provider,
-        preferredLlmModel: null,
-      })),
       findUniqueOrThrow: vi.fn(async () => ({
         targetLanguageCode: 'pt',
+        cefrLevel: 'A1',
+        nativeLanguageCode: 'zh-TW',
         targetLanguage: { enabled: opts.languageEnabled ?? true },
-        preferredLlmProvider: opts.provider,
       })),
     },
     dailyGenerationLog: {
       findUnique: vi.fn(async () => EXISTING_LOG),
       delete: vi.fn(async () => EXISTING_LOG),
     },
-    llmApiKey: { findUnique: vi.fn(async () => (opts.hasKey ? { id: 'k1' } : null)) },
     userCardState: { deleteMany: vi.fn(async () => ({ count: 2 })) },
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
   }
   // Top-ups used per day, counted for real; quota counters answer with the configured use count.
   const topUps = new Map<string, number>()
+  const used = new Map<string, number>()
+  const expiresAt = 1893456000000
   const redis = {
     get: vi.fn(async (key: string): Promise<string | null> => topUps.get(key)?.toString() ?? null),
     set: vi.fn(async () => 'OK'),
     del: vi.fn(),
-    incr: vi.fn(async (key: string) => {
-      if (key.startsWith('quota:')) return opts.quotaUsed ?? 1
-      topUps.set(key, (topUps.get(key) ?? 0) + 1)
-      return topUps.get(key)!
-    }),
-    decr: vi.fn(async (key: string) => {
-      topUps.set(key, (topUps.get(key) ?? 0) - 1)
-      return topUps.get(key)!
-    }),
-    ttl: vi.fn(async () => 1500),
-    expire: vi.fn(),
+    eval: vi.fn(
+      async (
+        script: string,
+        _keys: number,
+        key: string,
+        limit: number | string,
+        _window?: number,
+      ) => {
+        if (!key.startsWith('quota:') && !key.startsWith('gen:top-ups:')) return 1
+        const counter = key.startsWith('quota:') ? used : topUps
+        const previous = counter.get(key) ?? 0
+        if (script.includes("redis.call('DECR'") && String(limit).includes(':refund:')) {
+          counter.set(key, Math.max(0, previous - 1))
+          return 1
+        }
+        if (previous >= Number(limit) || (key.startsWith('quota:') && opts.quotaUsed === 1000))
+          return -1500
+        counter.set(key, previous + 1)
+        return expiresAt
+      },
+    ),
   }
   const queues = {
     userGeneration: {
-      add: vi.fn(async () => ({ id: 'job1' })),
-      getJobs: vi.fn(async () => (opts.jobInFlight ? [{ data: { userId: 'u1' } }] : [])),
+      add: vi.fn(async (_name: string, _data: unknown, options: { jobId: string }) => ({
+        id: options.jobId,
+      })),
+      getDeduplicationJobId: vi.fn<(_: string) => Promise<string | null>>(async () => null),
+      getJob: vi.fn<(_: string) => Promise<unknown>>(async () =>
+        opts.jobInFlight
+          ? { id: 'job1', data: { userId: 'u1' }, getState: async () => 'active' }
+          : undefined,
+      ),
     },
   }
 
@@ -86,36 +107,70 @@ async function setup(opts: {
   return { app, prisma, redis, queues, topUps }
 }
 
+describe('generation requests without BYOK', () => {
+  it('queues each explicit action without calling a provider in the API process', async () => {
+    const { app, queues } = await setup({})
+    const requests = [
+      { url: '/generate/today?force=true', payload: undefined },
+      { url: '/generate/more', payload: { count: 2 } },
+      { url: '/generate/more', payload: { count: 2, fillShortfall: true } },
+    ]
+    for (const { url, payload } of requests) {
+      const res = await app.inject({ method: 'POST', url, payload })
+      expect(res.statusCode).toBe(202)
+    }
+    expect(
+      new Set(queues.userGeneration.add.mock.calls.map(([, , options]) => options.jobId)).size,
+    ).toBe(3)
+    expect(getManagedLlmAdapter).not.toHaveBeenCalled()
+    await app.close()
+  })
+
+  it('reuses the active daily job and rejects a concurrent distinct action', async () => {
+    const { app, prisma, queues } = await setup({})
+    prisma.dailyGenerationLog.findUnique.mockResolvedValue(null as never)
+    const first = await app.inject({ method: 'POST', url: '/generate/today' })
+    const queued = queues.userGeneration.add.mock.calls[0]
+    const id = first.json().jobId
+    queues.userGeneration.getDeduplicationJobId.mockImplementation(async (key) =>
+      key.endsWith(':daily') ? id : null,
+    )
+    queues.userGeneration.getJob.mockResolvedValue({ data: queued?.[1] })
+    expect((await app.inject({ method: 'POST', url: '/generate/today' })).json().jobId).toBe(id)
+    expect(
+      (await app.inject({ method: 'POST', url: '/generate/today?force=true' })).statusCode,
+    ).toBe(409)
+    expect(queues.userGeneration.add).toHaveBeenCalledTimes(1)
+
+    queues.userGeneration.getDeduplicationJobId.mockResolvedValue(null)
+    const next = await app.inject({ method: 'POST', url: '/generate/today' })
+    expect(next.statusCode).toBe(202)
+    expect(next.json().jobId).not.toBe(id)
+  })
+
+  it('never returns a foreign job or historical SDK text', async () => {
+    const secret = 'change-me-history-authorization'
+    const { app, queues } = await setup({ recentFailure: secret })
+    queues.userGeneration.getJob.mockResolvedValue({
+      data: { userId: 'someone-else' },
+      failedReason: secret,
+    })
+    expect((await app.inject('/generate/status?jobId=foreign')).statusCode).toBe(404)
+    const status = await app.inject('/generate/status')
+    expect(status.body).not.toContain(secret)
+    expect(status.json().lastError).toBe('LLM_MATERIAL_UNAVAILABLE')
+    expect(queues.userGeneration.add).not.toHaveBeenCalled()
+  })
+})
+
 describe('POST /generate/today?force=true', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('keeps today’s cards when no provider is set', async () => {
-    const { app, prisma, queues } = await setup({ provider: null, hasKey: false })
-    const res = await app.inject({ method: 'POST', url: '/generate/today?force=true' })
-    expect(res.statusCode).toBe(400)
-    expect(res.json().message).toBe('LLM_PROVIDER_NOT_SET')
-    expect(prisma.$transaction).not.toHaveBeenCalled()
-    expect(prisma.userCardState.deleteMany).not.toHaveBeenCalled()
-    expect(prisma.dailyGenerationLog.delete).not.toHaveBeenCalled()
-    expect(queues.userGeneration.add).not.toHaveBeenCalled()
-  })
-
-  it('keeps today’s cards when the provider has no key', async () => {
-    const { app, prisma, queues } = await setup({ provider: 'GOOGLE', hasKey: false })
-    const res = await app.inject({ method: 'POST', url: '/generate/today?force=true' })
-    expect(res.statusCode).toBe(400)
-    expect(res.json().message).toBe('LLM_API_KEY_MISSING:GOOGLE')
-    expect(prisma.$transaction).not.toHaveBeenCalled()
-    expect(prisma.userCardState.deleteMany).not.toHaveBeenCalled()
-    expect(prisma.dailyGenerationLog.delete).not.toHaveBeenCalled()
-    expect(queues.userGeneration.add).not.toHaveBeenCalled()
-  })
-
   it('leaves today’s cards alone and asks the worker to replace them once preflight passes', async () => {
-    const { app, prisma, queues } = await setup({ provider: 'GOOGLE', hasKey: true })
+    const { app, prisma, queues } = await setup({})
     const res = await app.inject({ method: 'POST', url: '/generate/today?force=true' })
     expect(res.statusCode).toBe(202)
-    expect(res.json()).toEqual({ jobId: 'job1', status: 'queued' })
+    expect(res.json()).toEqual({ jobId: expect.any(String), status: 'queued' })
     // The old deck goes only when the new one exists, and that is the worker's call.
     expect(prisma.$transaction).not.toHaveBeenCalled()
     expect(prisma.userCardState.deleteMany).not.toHaveBeenCalled()
@@ -123,6 +178,7 @@ describe('POST /generate/today?force=true', () => {
     expect(queues.userGeneration.add).toHaveBeenCalledWith(
       'generateForUser',
       expect.objectContaining({ userId: 'u1', replace: true }),
+      expect.objectContaining({ jobId: expect.any(String) }),
     )
   })
 })
@@ -131,8 +187,13 @@ describe('GET /generate/status after a failed regenerate', () => {
   // The old deck stays on record while a regenerate runs, so the deck being there says nothing
   // about whether the new run worked.
   const status = async (opts: { recentFailure?: string; jobInFlight?: boolean }) => {
-    const { app } = await setup({ provider: 'GOOGLE', hasKey: true, ...opts })
-    return (await app.inject({ method: 'GET', url: '/generate/status' })).json()
+    const { app } = await setup({ ...opts })
+    return (
+      await app.inject({
+        method: 'GET',
+        url: opts.jobInFlight ? '/generate/status?jobId=job1' : '/generate/status',
+      })
+    ).json()
   }
 
   it('reports the failure once no job is left to retry', async () => {
@@ -141,7 +202,7 @@ describe('GET /generate/status after a failed regenerate', () => {
     expect(body).toMatchObject({
       done: true,
       cardIds: ['c1', 'c2'],
-      lastError: 'models/x is not found',
+      lastError: 'LLM_MATERIAL_UNAVAILABLE',
     })
   })
 
@@ -159,46 +220,41 @@ describe('GET /generate/status after a failed regenerate', () => {
 describe('the hourly quota on POST /generate/today', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  const quotaCalls = (redis: { incr: { mock: { calls: unknown[][] } } }) =>
-    redis.incr.mock.calls.filter(([key]) => String(key).startsWith('quota:'))
+  const quotaCalls = (redis: { eval: { mock: { calls: unknown[][] } } }) =>
+    redis.eval.mock.calls
+      .filter(([, , key]) => String(key).startsWith('quota:'))
+      .map(([, , key]) => [key])
   const post = (app: Awaited<ReturnType<typeof setup>>['app'], query = '') =>
     app.inject({ method: 'POST', url: `/generate/today${query}` })
 
-  it.each([
-    ['no LLM provider is chosen', { provider: null, hasKey: false }],
-    ['the provider has no key', { provider: 'GOOGLE', hasKey: false }],
-    [
-      'the target language is disabled',
-      { provider: 'GOOGLE', hasKey: true, languageEnabled: false },
-    ],
-  ])('is not used up when %s', async (_reason, opts) => {
-    const { app, redis, queues } = await setup(opts)
-
+  it('does not charge a disabled target language', async () => {
+    const { app, redis, queues } = await setup({
+      languageEnabled: false,
+    })
     expect((await post(app, '?force=true')).statusCode).toBe(400)
-
     expect(quotaCalls(redis)).toHaveLength(0)
     expect(queues.userGeneration.add).not.toHaveBeenCalled()
   })
 
   it('is not used up when today’s deck is already there', async () => {
-    const { app, redis } = await setup({ provider: 'GOOGLE', hasKey: true })
+    const { app, redis } = await setup({})
 
     expect((await post(app)).statusCode).toBe(200)
 
     expect(quotaCalls(redis)).toHaveLength(0)
   })
 
-  it('is used once per job actually queued, keyed by user and model', async () => {
-    const { app, redis, queues } = await setup({ provider: 'GOOGLE', hasKey: true })
+  it('is used once per job actually queued, keyed by user', async () => {
+    const { app, redis, queues } = await setup({})
 
     expect((await post(app, '?force=true')).statusCode).toBe(202)
 
-    expect(quotaCalls(redis)).toEqual([['quota:generate-today:u1:GOOGLE:default']])
+    expect(quotaCalls(redis)).toEqual([['quota:generate-today:u1']])
     expect(queues.userGeneration.add).toHaveBeenCalledTimes(1)
   })
 
   it('refuses with 429 and says when to retry once it is spent, queueing nothing', async () => {
-    const { app, queues } = await setup({ provider: 'GOOGLE', hasKey: true, quotaUsed: 1000 })
+    const { app, queues } = await setup({ quotaUsed: 1000 })
 
     const res = await post(app, '?force=true')
 
@@ -215,17 +271,17 @@ describe('the hourly quota on POST /generate/more', () => {
     app.inject({ method: 'POST', url: '/generate/more', payload: { count: 2 } })
 
   it('is not used up by a request that is refused before queueing', async () => {
-    const { app, redis } = await setup({ provider: null, hasKey: false })
+    const { app, redis } = await setup({ languageEnabled: false })
 
     expect((await more(app)).statusCode).toBe(400)
 
-    expect(redis.incr.mock.calls.filter(([key]) => String(key).startsWith('quota:'))).toHaveLength(
-      0,
-    )
+    expect(
+      redis.eval.mock.calls.filter(([, , key]) => String(key).startsWith('quota:')),
+    ).toHaveLength(0)
   })
 
   it('refuses with 429 and a retry time once it is spent', async () => {
-    const { app, queues } = await setup({ provider: 'GOOGLE', hasKey: true, quotaUsed: 1000 })
+    const { app, queues } = await setup({ quotaUsed: 1000 })
 
     const res = await more(app)
 
@@ -237,7 +293,7 @@ describe('the hourly quota on POST /generate/more', () => {
 
 describe('POST /generate/today without force', () => {
   it('returns already-done and deletes nothing', async () => {
-    const { app, prisma, queues } = await setup({ provider: 'GOOGLE', hasKey: true })
+    const { app, prisma, queues } = await setup({})
     const res = await app.inject({ method: 'POST', url: '/generate/today' })
     expect(res.statusCode).toBe(200)
     expect(res.json()).toMatchObject({ status: 'already-done', cardIds: ['c1', 'c2'] })
@@ -257,11 +313,11 @@ describe('POST /generate/more with fillShortfall', () => {
     })
 
   it('queues the top-up and counts it against the day', async () => {
-    const { app, redis, queues } = await setup({ provider: 'GOOGLE', hasKey: true })
+    const { app, redis, queues } = await setup({})
     const res = await post(app)
 
     expect(res.statusCode).toBe(202)
-    const topUpCounts = redis.incr.mock.calls.filter(([key]) => key.startsWith('gen:top-ups:'))
+    const topUpCounts = redis.eval.mock.calls.filter(([, , key]) => key.startsWith('gen:top-ups:'))
     expect(topUpCounts).toHaveLength(1)
     expect(queues.userGeneration.add).toHaveBeenCalledTimes(1)
   })
@@ -269,7 +325,7 @@ describe('POST /generate/more with fillShortfall', () => {
   const used = (topUps: Map<string, number>) => [...topUps.values()]
 
   it('refuses once the daily top-ups are used up', async () => {
-    const { app, queues, topUps } = await setup({ provider: 'GOOGLE', hasKey: true })
+    const { app, queues, topUps } = await setup({})
     for (let i = 0; i < 3; i++) await post(app)
 
     const res = await post(app)
@@ -281,7 +337,7 @@ describe('POST /generate/more with fillShortfall', () => {
   })
 
   it('holds the daily cap when requests arrive at once', async () => {
-    const { app, prisma, queues } = await setup({ provider: 'GOOGLE', hasKey: true })
+    const { app, prisma, queues } = await setup({})
     // All five are let past the deck lookup together, so each reaches the cap check unaware.
     let waiting = 0
     let release = () => {}
@@ -303,7 +359,7 @@ describe('POST /generate/more with fillShortfall', () => {
   })
 
   it('does not use up a top-up when the hourly quota refuses the request', async () => {
-    const { app, topUps } = await setup({ provider: 'GOOGLE', hasKey: true, quotaUsed: 1000 })
+    const { app, topUps } = await setup({ quotaUsed: 1000 })
 
     expect((await post(app)).statusCode).toBe(429)
 
@@ -311,10 +367,12 @@ describe('POST /generate/more with fillShortfall', () => {
   })
 
   it('does not use up a top-up when the job cannot be queued', async () => {
-    const { app, queues, topUps } = await setup({ provider: 'GOOGLE', hasKey: true })
-    queues.userGeneration.add.mockRejectedValueOnce(new Error('redis down'))
+    const { app, queues, topUps } = await setup({})
+    queues.userGeneration.add.mockRejectedValueOnce(
+      Object.assign(new Error('READONLY fixture'), { name: 'ReplyError' }),
+    )
 
-    expect((await post(app)).statusCode).toBe(500)
+    expect((await post(app)).statusCode).toBe(503)
 
     expect(used(topUps).every((n) => n === 0)).toBe(true)
   })
@@ -340,7 +398,7 @@ describe.each([
       userId_generationDate_languageCode: { userId: 'u1', generationDate, languageCode: 'pt' },
     },
   }
-  const ready = () => setup({ provider: 'GOOGLE', hasKey: true, timezone })
+  const ready = () => setup({ timezone })
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -361,6 +419,7 @@ describe.each([
     expect(queues.userGeneration.add).toHaveBeenCalledWith(
       'generateForUser',
       expect.objectContaining({ generationDate: generationDate.toISOString() }),
+      expect.objectContaining({ jobId: expect.any(String) }),
     )
   })
 
@@ -384,10 +443,17 @@ describe.each([
     })
 
     expect(prisma.dailyGenerationLog.findUnique).toHaveBeenCalledWith(logLookup)
-    expect(redis.incr).toHaveBeenCalledWith(`gen:top-ups:u1:${day}`)
+    expect(redis.eval).toHaveBeenCalledWith(
+      expect.any(String),
+      1,
+      `gen:top-ups:u1:${day}`,
+      3,
+      172800,
+    )
     expect(queues.userGeneration.add).toHaveBeenCalledWith(
       'generateMoreForUser',
       expect.objectContaining({ generationDate: generationDate.toISOString() }),
+      expect.objectContaining({ jobId: expect.any(String) }),
     )
   })
 })
@@ -397,8 +463,6 @@ describe('a target language that has been disabled', () => {
 
   it('refuses a forced regenerate before it drops today’s cards', async () => {
     const { app, prisma, queues } = await setup({
-      provider: 'GOOGLE',
-      hasKey: true,
       languageEnabled: false,
     })
     const res = await app.inject({ method: 'POST', url: '/generate/today?force=true' })
@@ -411,8 +475,6 @@ describe('a target language that has been disabled', () => {
 
   it('refuses more words and does not use up a top-up', async () => {
     const { app, redis, queues } = await setup({
-      provider: 'GOOGLE',
-      hasKey: true,
       languageEnabled: false,
     })
     const res = await app.inject({
@@ -423,7 +485,9 @@ describe('a target language that has been disabled', () => {
 
     expect(res.statusCode).toBe(400)
     expect(res.json().message).toBe('TARGET_LANGUAGE_DISABLED')
-    expect(redis.incr).not.toHaveBeenCalled()
+    expect(
+      redis.eval.mock.calls.filter(([, , key]) => key.startsWith('gen:top-ups:')),
+    ).toHaveLength(0)
     expect(queues.userGeneration.add).not.toHaveBeenCalled()
   })
 
@@ -431,7 +495,7 @@ describe('a target language that has been disabled', () => {
     [true, true],
     [false, false],
   ])('reports targetLanguageEnabled=%s as %s in the status', async (enabled, expected) => {
-    const { app } = await setup({ provider: 'GOOGLE', hasKey: true, languageEnabled: enabled })
+    const { app } = await setup({ languageEnabled: enabled })
     const res = await app.inject({ method: 'GET', url: '/generate/status' })
 
     expect(res.statusCode).toBe(200)

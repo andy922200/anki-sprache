@@ -22,7 +22,6 @@ model User {
   oauthAccounts  OAuthAccount[]
   refreshTokens  RefreshToken[]
   settings       UserSettings?
-  llmApiKeys     LlmApiKey[]
   cardStates     UserCardState[]
   reviews        ReviewLog[]
   dailyGenLogs   DailyGenerationLog[]
@@ -60,7 +59,7 @@ model RefreshToken {
   @@index([expiresAt])
 }
 
-// ───── Settings & Keys ─────
+// ───── Settings ─────
 
 model UserSettings {
   userId               String        @id
@@ -69,8 +68,6 @@ model UserSettings {
   cefrLevel            CEFR          @default(A1)
   dailyNewCount        Int           @default(5)
   maxDueCards          Int           @default(50)
-  preferredLlmProvider LlmProvider?
-  preferredLlmModel    String?
   theme                Theme         @default(SYSTEM)
   uiLanguage           UiLanguage    @default(ZH_TW)
   updatedAt            DateTime      @updatedAt
@@ -78,22 +75,6 @@ model UserSettings {
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   targetLanguage Language @relation("TargetLanguage", fields: [targetLanguageCode], references: [code])
   nativeLanguage Language @relation("NativeLanguage", fields: [nativeLanguageCode], references: [code])
-}
-
-model LlmApiKey {
-  id              String      @id @default(cuid())
-  userId          String
-  provider        LlmProvider
-  encryptedKey    Bytes
-  iv              Bytes
-  authTag         Bytes
-  keyFingerprint  String
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([userId, provider])
 }
 
 // ───── Content ─────

@@ -8,7 +8,7 @@
 //   pnpm prune:audio:lang ja-JP --verbose        # also lists every key
 //   pnpm prune:audio:lang ja-JP --confirm        # actually deletes
 //
-// WARNING (DD-002): after the region-code migration, cards still point at the
+// WARNING: after the region-code migration, cards still point at the
 // OLD keys (`audio/*/<old code>/`, e.g. `audio/lemma/pt/pt-PT/`). Pruning an old
 // plain code such as `pt` or `ja` deletes audio those cards still reference and
 // forces paid TTS re-synthesis. Only prune an old code once no card references it.

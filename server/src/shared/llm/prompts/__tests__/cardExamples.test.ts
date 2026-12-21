@@ -10,6 +10,7 @@ const build = (targetLanguageCode: string, targetLanguageName: string) =>
     targetLanguageCode,
     targetLanguageName,
     nativeLanguageName: 'English',
+    nativeLanguageCode: 'en-US',
     cefr: 'A2',
     lemma: 'casa',
     partOfSpeech: 'NOUN',
@@ -26,11 +27,33 @@ describe('buildCardAdjustmentPrompt', () => {
     expect(system).toContain('Target language: European Portuguese.')
     expect(system).toContain('never "ônibus"')
     expect(user).toContain('example sentence in European Portuguese')
+    expect(user).toContain('Example 1: simple')
+    expect(user).toContain('appropriate to target CEFR A2')
   })
 
   it('names other languages as they are', () => {
     expect(build('de-DE', 'German').system).toContain('Target language: German.')
     expect(build('de-DE', 'German').system).not.toContain('ônibus')
+  })
+
+  it('uses faithful Taiwanese wording and leaves the source alone for translation-only requests', () => {
+    const prompt = buildCardAdjustmentPrompt({
+      targetLanguageCode: 'pt-PT',
+      targetLanguageName: 'Portuguese',
+      nativeLanguageName: 'Chinese (Traditional)',
+      nativeLanguageCode: 'zh-TW',
+      cefr: 'B2',
+      lemma: 'comboio',
+      partOfSpeech: 'NOUN',
+      meaningAnchor: null,
+      needCardTranslation: false,
+      needNewExamples: null,
+      existingExamplesNeedingTranslation: ['O comboio chegou.'],
+    })
+    expect(prompt.system).toContain('natural Taiwanese Traditional Chinese')
+    expect(prompt.user).toContain('Echo the "text" verbatim')
+    expect(prompt.user).toContain('O comboio chegou.')
+    expect(prompt.user).not.toContain('Example 1:')
   })
 })
 

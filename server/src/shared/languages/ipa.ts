@@ -3,6 +3,16 @@
 // language: put the notation in the one form the deck uses, and drop an IPA that has a consonant
 // the spelling does not contain. Vowels are not checked; a wrong vowel gets through.
 
+const IPA_SOUND = /[a-zæçðøħŋœɐ-ʯβθχ]/u
+const IPA_NOTATION =
+  /^(?:[a-zæçðøħŋœɐ-ʯβθχʰʱʲʷˠˤ˞ːˑˈˌ˥˦˧˨˩ᵝᶣⁿˡᵐᵑᶿᶬᶮᵊʼʽ↗↘‿|‖. ]|[\u0300\u0301\u0302\u0303\u0304\u0306\u0308\u030A\u030B\u030C\u030F\u0318-\u0320\u0324-\u0330\u0334-\u033A\u033C\u033D\u0346\u0348\u0349\u035C\u0361])+$/u
+
+function isIpaNotation(ipa: string): boolean {
+  if (!ipa.startsWith('/') || !ipa.endsWith('/')) return false
+  const body = ipa.slice(1, -1).normalize('NFD')
+  return IPA_SOUND.test(body) && IPA_NOTATION.test(body) && !/(?:^|[ .|‖ˈˌ])\p{Mark}/u.test(body)
+}
+
 const stripMarks = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '')
 
 // Each consonant symbol with the letters that can produce it in European Portuguese. An IPA with
@@ -53,11 +63,12 @@ const IPA_RULES: Record<
 
 /**
  * The IPA as the deck writes it, or null when it cannot belong to the word. Takes an IPA that is
- * already wrapped in /…/. A language without rules gets it back unchanged.
+ * already wrapped in /…/. Languages without additional rules use the common notation check.
  */
 export function refineIpa(languageCode: string, lemma: string, ipa: string | null): string | null {
+  if (!ipa || !isIpaNotation(ipa)) return null
   const rules = IPA_RULES[languageCode]
-  if (!ipa || !rules) return ipa
+  if (!rules) return ipa
   const normalized = rules.normalize(ipa)
-  return rules.isImpossible(lemma, normalized) ? null : normalized
+  return rules.isImpossible(lemma, normalized) || !isIpaNotation(normalized) ? null : normalized
 }

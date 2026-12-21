@@ -121,18 +121,13 @@ describe('ReviewPage multiple choice distractors', () => {
     vi.useRealTimers()
   })
 
-  it('fills in just enough translations before showing the question', async () => {
+  it('falls back to a flip card when there are not enough existing distractors', async () => {
     mocks.getDue.mockResolvedValue(queueOf('b', 'c', 'd', 'e', 'f'))
     const wrapper = await openReview()
-    await finish('b')
-    await finish('c')
-    expect(wrapper.findAll('li button')).toHaveLength(0)
-    expect(isPreparing(wrapper)).toBe(true)
-
-    await finish('d')
-
-    expect(options(wrapper)).toEqual(['meaning-a', 'meaning-b', 'meaning-c', 'meaning-d'])
-    expect(requestedIds()).toEqual(['b', 'c', 'd'])
+    expect(options(wrapper)).toEqual([])
+    expect(wrapper.find('flip-card-stub').exists()).toBe(true)
+    expect(isPreparing(wrapper)).toBe(false)
+    expect(requestedIds()).toEqual([])
   })
 
   it('offers translated cards only, without extra requests when there are enough', async () => {
@@ -147,28 +142,24 @@ describe('ReviewPage multiple choice distractors', () => {
     const wrapper = await openReview()
 
     expect(options(wrapper)).toEqual(['meaning-a', 'meaning-d', 'meaning-e', 'meaning-f'])
-    // b and c are still fetched, but as the ordinary background prefetch.
-    expect(requestedIds()).toEqual(['b'])
+    expect(requestedIds()).toEqual([])
   })
 
   it('does not fill distractors in flip mode', async () => {
     mocks.query = {}
     mocks.getDue.mockResolvedValue(queueOf('b', 'c', 'd', 'e'))
     await openReview()
-    await finish('b')
-    await finish('c')
-
-    expect(requestedIds()).toEqual(['b', 'c'])
+    expect(requestedIds()).toEqual([])
   })
 
   it('stops asking the LLM once the page is left', async () => {
-    mocks.getDue.mockResolvedValue(queueOf('b', 'c', 'd'))
+    mocks.getDue.mockResolvedValue([untranslated('a'), ready('b'), ready('c'), ready('d')])
     const wrapper = await openReview()
 
     wrapper.unmount()
-    await finish('b')
+    await finish('a')
 
-    expect(requestedIds()).toEqual(['b'])
+    expect(requestedIds()).toEqual(['a'])
   })
 
   it('does not start preparing if left while the queue is loading', async () => {
@@ -185,7 +176,6 @@ describe('ReviewPage multiple choice distractors', () => {
     let saved: () => void = () => {}
     mocks.postReview.mockReturnValue(new Promise<void>((resolve) => (saved = resolve)))
     mocks.query = {}
-    // d is just beyond the prefetch window until the cursor moves.
     mocks.getDue.mockResolvedValue([ready('a'), ready('b'), ready('c'), untranslated('d')])
     const wrapper = await openReview()
 
@@ -198,23 +188,21 @@ describe('ReviewPage multiple choice distractors', () => {
   })
 
   it('waits for the request still in flight after leaving and coming back', async () => {
-    mocks.getDue.mockResolvedValue(queueOf('b', 'c', 'd'))
+    mocks.getDue.mockResolvedValue([untranslated('a'), ready('b'), ready('c'), ready('d')])
     const first = await openReview()
     first.unmount()
 
     const wrapper = await openReview()
 
-    expect(requestedIds()).toEqual(['b'])
+    expect(requestedIds()).toEqual(['a'])
     expect(isPreparing(wrapper)).toBe(true)
-    await finish('b')
-    await finish('c')
-    await finish('d')
+    await finish('a')
     expect(options(wrapper)).toEqual(['meaning-a', 'meaning-b', 'meaning-c', 'meaning-d'])
-    expect(requestedIds()).toEqual(['b', 'c', 'd'])
+    expect(requestedIds()).toEqual(['a'])
   })
 
   it('ignores a failure that arrives after the page is left', async () => {
-    mocks.getDue.mockResolvedValue(queueOf('b', 'c', 'd'))
+    mocks.getDue.mockResolvedValue([untranslated('a'), ready('b'), ready('c'), ready('d')])
     const wrapper = await openReview()
 
     wrapper.unmount()
@@ -225,46 +213,47 @@ describe('ReviewPage multiple choice distractors', () => {
     expect(useUiStore().toasts).toHaveLength(0)
   })
 
-  it('halts with a retry when filling a distractor fails on the page', async () => {
-    mocks.getDue.mockResolvedValue(queueOf('b', 'c', 'd'))
+  it('offers retry or skip when the current card cannot be read', async () => {
+    mocks.getDue.mockResolvedValue([untranslated('a'), ready('b'), ready('c'), ready('d')])
     const wrapper = await openReview()
     await requests[0]?.fail()
     expect(wrapper.find('[role="alert"]').exists()).toBe(true)
 
     await wrapper.find('[role="alert"] button').trigger('click')
     await flushPromises()
-    await finish('b')
-    await finish('c')
-    await finish('d')
+    await finish('a')
 
     expect(options(wrapper)).toEqual(['meaning-a', 'meaning-b', 'meaning-c', 'meaning-d'])
   })
 
-  it('asks to answer again, without rating buttons, after retrying an answered question', async () => {
-    // b has a translation but no examples, so it is fetched in the background while a is open.
+  it('does not interrupt an answered question or fetch upcoming examples', async () => {
     mocks.getDue.mockResolvedValue([
       ready('a'),
       { ...ready('b'), examples: [] },
       ready('c'),
       ready('d'),
     ])
-    // RatingButtons stays real here: whether it is on screen is the point.
     const wrapper = mount(ReviewPage, {
       global: { plugins: [i18n], stubs: { AudioButton: true } },
     })
     await flushPromises()
     await wrapper.find('li button').trigger('click')
     expect(wrapper.findComponent(RatingButtons).exists()).toBe(true)
+    expect(requestedIds()).toEqual([])
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('skips an unusable card without saving a review', async () => {
+    mocks.getDue.mockResolvedValue([untranslated('a'), ready('b')])
+    const wrapper = await openReview()
     await requests[0]?.fail()
-
-    await wrapper.find('[role="alert"] button').trigger('click')
+    const skip = wrapper
+      .findAll('[role="alert"] button')
+      .find((button) => button.text() === 'Skip card')
+    expect(skip).toBeDefined()
+    await skip?.trigger('click')
     await flushPromises()
-    await finish('b')
-
-    expect(wrapper.findAll('li button')).toHaveLength(4)
-    expect(wrapper.findComponent(RatingButtons).exists()).toBe(false)
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: '3' }))
-    await flushPromises()
+    expect(useCardsStore().CURRENT?.id).toBe('b')
     expect(mocks.postReview).not.toHaveBeenCalled()
   })
 

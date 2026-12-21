@@ -59,12 +59,18 @@ services:
 
   server:
     <<: *app
-    image: ghcr.io/andy922200/anki-server:latest
+    image: ${SERVER_IMAGE:-ghcr.io/andy922200/anki-server:latest}
+    healthcheck:
+      test: ['CMD', 'node', '-e', 'fetch("http://127.0.0.1:3000/health").then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
     mem_limit: 384m
 
   worker:
     <<: *app
-    image: ghcr.io/andy922200/anki-worker:latest
+    image: ${WORKER_IMAGE:-ghcr.io/andy922200/anki-worker:latest}
     mem_limit: 384m
 
   cloudflared:

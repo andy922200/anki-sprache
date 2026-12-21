@@ -1,7 +1,17 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Env } from '@/config/env.config.js'
 import type { PrismaClient } from '@/generated/prisma/client.js'
 import type { Redis } from 'ioredis'
 import { RELEASE_SCRIPT } from '@/shared/lock/redisLock.js'
+
+const { env, getManagedLlmAdapter } = vi.hoisted(() => ({
+  env: { managedLlm: undefined } as Pick<Env, 'managedLlm'>,
+  getManagedLlmAdapter: vi.fn(() => {
+    return { provider: 'OPENAI', model: 'test-model', complete }
+  }),
+}))
+vi.mock('@/config/env.config.js', () => ({ env }))
+vi.mock('@/shared/llm/managed-llm.js', () => ({ getManagedLlmAdapter }))
 
 // Plain function (not vi.fn): vitest's settled-result tracking leaves rejected mock promises unhandled.
 const calls: unknown[] = []
@@ -10,11 +20,6 @@ const complete = (input: unknown) => {
   calls.push(input)
   return impl(input)
 }
-vi.mock('@/shared/llm/llmClient.js', () => ({
-  getAdapterForUser: vi.fn(async () => ({ provider: 'OPENAI', model: 'test-model', complete })),
-}))
-vi.mock('@/shared/audio/pruneExamples.js', () => ({ pruneExamples: vi.fn() }))
-
 const { ensureCardExamples } = await import('../cards.service.js')
 const { toLlmRequestError, LlmRequestError } = await import('@/shared/llm/errors.js')
 
@@ -53,6 +58,7 @@ function setup(opts: {
   const created: unknown[] = []
   const usage: { success: boolean; errorCode?: string }[] = []
   const tx = {
+    vocabularyCard: { findUniqueOrThrow: vi.fn(async () => card) },
     cardTranslation: { upsert: vi.fn() },
     exampleSentence: { create: vi.fn(async (a: unknown) => created.push(a)) },
     exampleSentenceTranslation: { upsert: vi.fn() },
@@ -62,15 +68,15 @@ function setup(opts: {
       findUniqueOrThrow: vi.fn(async () => ({
         cefrLevel: 'B1',
         nativeLanguageCode: opts.native?.code ?? 'en-US',
-        preferredLlmProvider: 'OPENAI',
-        preferredLlmModel: null,
         targetLanguageCode: opts.target?.code ?? 'de-DE',
         targetLanguage: { name: opts.target?.name ?? 'German' },
         nativeLanguage: { name: opts.native?.name ?? 'English' },
       })),
     },
     vocabularyCard: { findUniqueOrThrow: vi.fn(async () => card) },
-    llmApiKey: { findUnique: vi.fn(async () => ({ id: 'k' })) },
+    userCardState: {
+      findUnique: vi.fn<() => Promise<{ id: string } | null>>(async () => ({ id: 'state' })),
+    },
     llmUsageLog: {
       create: vi.fn(async ({ data }: { data: (typeof usage)[number] }) => usage.push(data)),
     },
@@ -102,6 +108,49 @@ describe('ensureCardExamples', () => {
   beforeEach(() => {
     calls.length = 0
     impl = async () => ({})
+  })
+
+  afterEach(() => {
+    env.managedLlm = undefined
+    getManagedLlmAdapter.mockClear()
+  })
+
+  it.each([false, true])(
+    'uses the Managed Adapter for missing examples (fixture flag: %s)',
+    async (configured) => {
+      if (configured)
+        env.managedLlm = {
+          provider: 'GOOGLE',
+          model: 'change-me-managed-model',
+          apiKey: 'change-me-managed-key',
+          dailyRequestLimit: 10,
+        }
+      impl = async () => generated
+      const { run, prisma, usage } = setup({ examples: [] })
+
+      await run()
+
+      expect(prisma.userCardState.findUnique).toHaveBeenCalledWith({
+        where: { userId_cardId: { userId: 'u1', cardId: 'c1' } },
+        select: { id: true },
+      })
+      expect(usage).toEqual([
+        expect.objectContaining({
+          provider: 'OPENAI',
+          model: 'test-model',
+          purpose: 'EXAMPLE_REGEN',
+        }),
+      ])
+      expect(getManagedLlmAdapter).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('refuses paid work on a card outside the learner’s collection', async () => {
+    const { run, prisma, redis } = setup({ examples: [] })
+    prisma.userCardState.findUnique.mockResolvedValue(null)
+    await expect(run()).rejects.toMatchObject({ statusCode: 403, code: 'EXAMPLES_ACCESS_DENIED' })
+    expect(redis.set).not.toHaveBeenCalled()
+    expect(getManagedLlmAdapter).not.toHaveBeenCalled()
   })
 
   it('skips the LLM when the card is complete for the requester', async () => {
@@ -150,7 +199,9 @@ describe('ensureCardExamples', () => {
 
   it('maps a provider 429 to LLM_RATE_LIMITED, writes nothing and releases the lock', async () => {
     impl = async () => {
-      throw Object.assign(new Error('Too Many Requests'), { status: 429 })
+      throw toLlmRequestError(
+        Object.assign(new Error('change-me-upstream-secret'), { status: 429 }),
+      )
     }
     const { run, prisma, usage, redis } = setup({ examples: [] })
     const err = await run().catch((e: unknown) => e)

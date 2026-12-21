@@ -135,29 +135,6 @@
         explanation: '軟刪除提供「冷靜期」與稽核窗口，並讓刪除是兩階段（marked → purged），運維上可選擇排程批次清理；硬刪一次性 cascade 可能在尖峰造成鎖等。',
       },
       {
-        title: 'LlmApiKey 把 encryptedKey、iv、authTag 拆成三個 Bytes 欄位，而不是塞成一個 blob，為什麼？',
-        code: `model LlmApiKey {\n  encryptedKey Bytes\n  iv           Bytes\n  authTag      Bytes\n  ...\n}`,
-        options: [
-          '因為三者長度不同',
-          'AES-GCM 解密需要原始 IV（每筆獨立、12 bytes）與 authTag（驗證完整性，16 bytes）；分欄存避免自製序列化格式踩 off-by-one、且每個欄位語意明確',
-          'PostgreSQL 不支援大的 BYTEA',
-          'Prisma 7 不支援 binary blob',
-        ],
-        correct: 1,
-        explanation: 'AES-GCM 是 authenticated encryption：必須用「相同的 IV」+「相同的 key」+「驗證 authTag」才能還原。塞成一個 blob 後又得自己定義切片格式，以後改長度規格就是地雷。三欄位讓 schema 自我描述，減少維護風險。',
-      },
-      {
-        title: '為何 LlmApiKey 上會有 @@unique([userId, provider])？',
-        options: [
-          '一位使用者對單一 LLM 提供者只該有一把 Key；兩把 OpenAI Key 並存會造成「到底用哪把」的不可預測性',
-          '為了讓查詢更快',
-          'Prisma 規定外鍵欄位必須出現在唯一鍵',
-          '避免 SQL Injection',
-        ],
-        correct: 0,
-        explanation: '配合 PUT /me/llm-keys/:provider 的 upsert 語意：使用者「替換」OpenAI Key 時，唯一鍵直接擔任 idempotency 的依據，不必先 SELECT 再判斷。',
-      },
-      {
         title: 'Language 為何是一張表（code 為 PK），而不是像 CEFR 那樣做 enum？',
         code: `model Language {\n  code       String  @id  // "de", "en", "ja"...\n  name       String\n  nativeName String\n  enabled    Boolean @default(true)\n}`,
         options: [
@@ -296,7 +273,7 @@
           '為了給 LLM 廠商對帳',
         ],
         correct: 0,
-        explanation: 'BYOK 架構下「使用者花了自己多少錢、為什麼失敗、是 quota 還是 4xx」三件事都需要可追溯。只記成功會讓 dashboard 看不到 incident、也讓限流 / 重試政策難以調整。',
+        explanation: '成功與失敗都能用來追查上游錯誤、限流與重試。歷史使用量可能混合自備金鑰及代管時期，營運成本以供應商帳單為準。',
       },
       {
         title: '為何大多數使用者私有資料的關聯都用 onDelete: Cascade？',

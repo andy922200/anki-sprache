@@ -1,6 +1,7 @@
 import { z } from 'zod'
+import { llmProviderSchema } from '@/shared/schemas/enums.js'
 
-const envSchema = z.object({
+const baseEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
   HOST: z.string().default('0.0.0.0'),
@@ -24,10 +25,6 @@ const envSchema = z.object({
   ACCESS_TOKEN_TTL: z.string().default('15m'),
   REFRESH_TOKEN_TTL: z.string().default('30d'),
 
-  MASTER_KEY: z
-    .string()
-    .refine((v) => Buffer.from(v, 'base64').length === 32, 'MASTER_KEY must decode to 32 bytes'),
-
   GOOGLE_CLIENT_ID: z.string().min(1),
 
   // Cloudflare R2 (S3-compatible) for TTS audio storage
@@ -40,6 +37,62 @@ const envSchema = z.object({
   // Google Cloud Text-to-Speech REST API key (restricted to TTS)
   GOOGLE_TTS_API_KEY: z.string().min(1),
 })
+
+const managedLlmEnvSchema = z
+  .object({
+    LLM_PROVIDER: z.string().trim().optional(),
+    LLM_MODEL: z.string().trim().optional(),
+    LLM_API_KEY: z.string().trim().optional(),
+    LLM_DAILY_REQUEST_LIMIT: z.string().trim().optional(),
+  })
+  .transform(({ LLM_PROVIDER, LLM_MODEL, LLM_API_KEY, LLM_DAILY_REQUEST_LIMIT }, ctx) => {
+    if (!LLM_PROVIDER && !LLM_MODEL && !LLM_API_KEY && !LLM_DAILY_REQUEST_LIMIT)
+      return { managedLlm: undefined }
+
+    if (!LLM_PROVIDER || !LLM_MODEL || !LLM_API_KEY || !LLM_DAILY_REQUEST_LIMIT) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'LLM_PROVIDER, LLM_MODEL, LLM_API_KEY and LLM_DAILY_REQUEST_LIMIT must be set together',
+      })
+      return z.NEVER
+    }
+
+    const provider = llmProviderSchema.safeParse(LLM_PROVIDER)
+    if (!provider.success) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['LLM_PROVIDER'],
+        message: `LLM_PROVIDER must be one of ${llmProviderSchema.options.join(', ')}`,
+      })
+      return z.NEVER
+    }
+
+    const dailyRequestLimit = Number(LLM_DAILY_REQUEST_LIMIT)
+    if (
+      !/^[0-9]+$/.test(LLM_DAILY_REQUEST_LIMIT) ||
+      !Number.isSafeInteger(dailyRequestLimit) ||
+      dailyRequestLimit < 1 ||
+      dailyRequestLimit > 2147483647
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['LLM_DAILY_REQUEST_LIMIT'],
+        message: 'LLM_DAILY_REQUEST_LIMIT must be a positive integer of at most 2147483647',
+      })
+      return z.NEVER
+    }
+    return {
+      managedLlm: {
+        provider: provider.data,
+        model: LLM_MODEL,
+        apiKey: LLM_API_KEY,
+        dailyRequestLimit,
+      },
+    }
+  })
+
+const envSchema = z.intersection(baseEnvSchema, managedLlmEnvSchema)
 
 export type Env = z.infer<typeof envSchema>
 
