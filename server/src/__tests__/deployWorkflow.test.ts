@@ -91,7 +91,8 @@ case "$*" in
     printf '%s\n%s\n' "$NEW_SERVER_ID" "$NEW_WORKER_ID" >> "$images" ;;
   "image inspect"*"org.opencontainers.image.revision"*)
     if [[ $FAULT = old-image ]]; then echo old; else echo "$REVISION"; fi ;;
-  "image inspect --format {{.Id}} "*) resolve "$5" ;;
+  # Real Docker prints an empty line before it fails on a tag that does not exist.
+  "image inspect --format {{.Id}} "*) resolve "$5" || { echo; exit 1; } ;;
   "image tag "*)
     [[ $FAULT != tag ]] || exit 1
     [[ $FAULT != tag-previous || $4 != *:previous ]] || exit 1
