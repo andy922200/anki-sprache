@@ -5,10 +5,10 @@ import { useUiStore, type ThemePref } from '@/stores/ui.store'
 const ui = useUiStore()
 const { t } = useI18n()
 
-const options: { value: ThemePref; label: string }[] = [
-  { value: 'LIGHT', label: '☀' },
-  { value: 'SYSTEM', label: '⌘' },
-  { value: 'DARK', label: '☾' },
+const options: { value: ThemePref; label: string; nameKey: string }[] = [
+  { value: 'LIGHT', label: '☀', nameKey: 'theme.light' },
+  { value: 'SYSTEM', label: '⌘', nameKey: 'theme.system' },
+  { value: 'DARK', label: '☾', nameKey: 'theme.dark' },
 ]
 </script>
 
@@ -29,6 +29,8 @@ const options: { value: ThemePref; label: string }[] = [
           : 'text-ink-muted hover:text-ink dark:hover:text-ink-invert'
       "
       :aria-checked="ui.themePref === opt.value"
+      :aria-label="t(opt.nameKey)"
+      :title="t(opt.nameKey)"
       role="radio"
       @click="ui.setTheme(opt.value)"
     >

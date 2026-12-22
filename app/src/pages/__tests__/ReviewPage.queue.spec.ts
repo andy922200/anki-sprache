@@ -99,7 +99,7 @@ describe('ReviewPage queue requests left behind', () => {
     await older.fail()
 
     expect(wrapper.text()).toContain('Loading')
-    expect(wrapper.text()).not.toContain('All done')
+    expect(wrapper.text()).not.toContain('Round complete')
   })
 
   it('waits for its own request when the abandoned one succeeds first', async () => {

@@ -19,15 +19,8 @@ const { t } = useI18n()
 const deckSummary = computed<string>(() => {
   const count = props.status.cardIds.length
   const target = props.dailyNewCount
-  const provider = props.status.provider
-  const short = count < target
-  if (provider) {
-    return t(
-      short ? 'dashboard.deckSummaryShortWithProvider' : 'dashboard.deckSummaryWithProvider',
-      { count, target, provider },
-    )
-  }
-  return t(short ? 'dashboard.deckSummaryShort' : 'dashboard.deckSummary', { count, target })
+  const key = count < target ? 'dashboard.deckSummaryShort' : 'dashboard.deckSummary'
+  return t(key, { count, target })
 })
 const shortfallCount = computed<number>(() =>
   Math.max(0, props.dailyNewCount - props.status.cardIds.length),

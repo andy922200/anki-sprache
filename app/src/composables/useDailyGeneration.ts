@@ -251,6 +251,11 @@ export function useDailyGeneration({
         const msg = String(err.response?.data?.message ?? '')
         if (msg.startsWith('TARGET_LANGUAGE_DISABLED')) {
           ui.toast('error', t('dashboard.languageUnavailable'))
+        } else if (msg === 'TOP_UP_LIMIT') {
+          ui.toast(
+            'info',
+            t('dashboard.shortfallLimitReached', { got: status.value?.cardIds.length ?? 0 }),
+          )
         } else {
           ui.toast('error', t('errors.materialUnavailable'))
         }

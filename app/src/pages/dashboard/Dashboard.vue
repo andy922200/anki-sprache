@@ -46,6 +46,10 @@ const view = computed<DashboardView>(() => {
   return status.value.done ? DashboardView.DECK : DashboardView.GENERATE
 })
 
+const targetName = computed<string>(() => {
+  const code = settings.settings?.targetLanguageCode
+  return code ? t(`languages.${code}`) : '—'
+})
 const dailyNewCount = computed<number>(() => settings.settings?.dailyNewCount ?? 5)
 const dueCount = computed<number>(() => dueCards.value.length)
 const dueSummary = computed<string>(() => {
@@ -159,11 +163,9 @@ function onPractice() {
         }}
       </h1>
       <p class="mt-1 text-sm text-ink-muted">
-        {{ t('dashboard.target') }}:
-        <strong>{{ settings.settings?.targetLanguageCode ?? '—' }}</strong> ·
-        {{ t('dashboard.level') }}: <strong>{{ settings.settings?.cefrLevel ?? '—' }}</strong> ·
-        {{ t('dashboard.dailyNew') }}:
-        <strong>{{ settings.settings?.dailyNewCount ?? '—' }}</strong>
+        {{ t('dashboard.target') }}<strong>{{ targetName }}</strong> · {{ t('dashboard.level')
+        }}<strong>{{ settings.settings?.cefrLevel ?? '—' }}</strong> · {{ t('dashboard.dailyNew')
+        }}<strong>{{ settings.settings?.dailyNewCount ?? '—' }}</strong>
       </p>
     </AppCard>
 
