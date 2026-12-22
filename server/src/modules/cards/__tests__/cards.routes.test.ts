@@ -76,6 +76,7 @@ async function setup(opts: SetupOpts = {}) {
       ),
     },
     userCardState: {
+      count: vi.fn(async (_args: unknown) => 0),
       // Deliberately unordered: the route must sort by its own card order.
       findMany: vi.fn(async (args: { where: { cardId: { in: string[] } } }) =>
         [...args.where.cardId.in].reverse().map((id) => makeState(id, opts)),
@@ -311,5 +312,28 @@ describe('GET /cards/:id caching', () => {
 
     expect(second.statusCode).toBe(200)
     expect(second.headers.etag).not.toBe(first.headers.etag)
+  })
+})
+
+describe('GET /cards/due/count', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(NOW)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('counts every due card of the target language, past the review limit', async () => {
+    const { app, prisma } = await setup({ languageCode: 'pt-PT' })
+    prisma.userCardState.count.mockResolvedValue(37)
+
+    const res = await app.inject({ method: 'GET', url: '/cards/due/count' })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toEqual({ total: 37 })
+    expect(prisma.userCardState.count).toHaveBeenCalledWith({
+      where: { userId: 'u1', due: { lte: NOW }, card: { is: { languageCode: 'pt-PT' } } },
+    })
   })
 })

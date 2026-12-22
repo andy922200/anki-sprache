@@ -118,7 +118,7 @@ const sizeClass = {
   <button
     type="button"
     :class="[
-      'inline-flex items-center justify-center rounded-full transition',
+      'inline-flex cursor-pointer items-center justify-center rounded-full transition',
       'bg-surface-muted hover:bg-brand-100 text-ink',
       'dark:bg-surface-dark-muted dark:hover:bg-brand-700 dark:text-ink-invert',
       'focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500',
@@ -129,6 +129,7 @@ const sizeClass = {
     :disabled="isLoading"
     :aria-label="label ?? t('card.audio.play')"
     :title="isLoading ? t('card.audio.generating') : (label ?? t('card.audio.play'))"
+    @mousedown.prevent
     @click.stop="play"
     @keydown.space.stop
     @keydown.enter.stop

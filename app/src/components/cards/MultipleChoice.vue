@@ -26,9 +26,8 @@ watch(
   () => props.card.id,
   () => {
     chosen.value = null
-    optionIds.value = shuffle([props.card, ...props.distractors.slice(0, DISTRACTOR_COUNT)]).map(
-      (c) => c.id,
-    )
+    const wrong = shuffle(props.distractors).slice(0, DISTRACTOR_COUNT)
+    optionIds.value = shuffle([props.card, ...wrong]).map((c) => c.id)
   },
   { immediate: true },
 )
@@ -73,10 +72,10 @@ function shuffle<T>(arr: T[]): T[] {
           type="button"
           class="w-full rounded-lg border px-4 py-3 text-left transition hover:border-brand-500 disabled:cursor-not-allowed"
           :class="{
-            'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40':
-              chosen === opt.id && opt.id === card.id,
+            'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40': chosen && opt.id === card.id,
             'border-red-500 bg-red-50 dark:bg-red-950/40': chosen === opt.id && opt.id !== card.id,
-            'border-brand-100 dark:border-surface-dark-muted': chosen !== opt.id,
+            'border-brand-100 dark:border-surface-dark-muted':
+              !chosen || (chosen !== opt.id && opt.id !== card.id),
           }"
           :disabled="!!chosen"
           @click="pick(opt.id)"

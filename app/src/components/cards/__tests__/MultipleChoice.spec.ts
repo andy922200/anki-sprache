@@ -35,8 +35,8 @@ describe('MultipleChoice options', () => {
   const distractors = [card('b'), card('c'), card('d')]
 
   beforeEach(() => {
-    // Shuffling four options draws three numbers. The first shuffle reorders them and any
-    // later one would put them back in input order, so a reshuffle always shows.
+    // The first draws reorder the options; any later shuffle only draws 0.999 and would put
+    // them back in input order, so a reshuffle always shows.
     vi.spyOn(Math, 'random')
       .mockReturnValue(0.999)
       .mockReturnValueOnce(0)

@@ -41,6 +41,7 @@ const options: { value: FsrsRating; i18nKey: string; hotkey: string; className: 
       type="button"
       class="rounded-lg px-4 py-3 font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
       :class="o.className"
+      @mousedown.prevent
       @click="$emit('rate', o.value)"
     >
       <span class="block text-base">{{ t(o.i18nKey) }}</span>

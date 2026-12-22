@@ -71,6 +71,7 @@
 | GET | `/languages` | ✅ | 全部語言，已啟用的排前面（`enabled` 欄位區分） |
 | GET | `/cards/today` | ✅ | 今日碰過的卡（當日生成卡組 ∪ 使用者時區當天已複習的卡，無論是否到期）；練習模式用 |
 | GET | `/cards/due` | ✅ | 到期卡，上限為 `UserSettings.maxDueCards`；60 秒 Redis 快取 |
+| GET | `/cards/due/count` | ✅ | `{ total }`：目標語言全部到期卡的張數，不受 `maxDueCards` 限制；不快取 |
 | GET | `/cards/:id` | ✅ | 單卡，支援 ETag 304 |
 | POST | `/cards/:id/examples/ensure` | ✅ | 即時補齊該卡在使用者 CEFR + 母語下缺的例句／翻譯；先檢查既有素材，只有已配發該卡的使用者可觸發 Managed LLM；同一張卡同時請求回 409 `EXAMPLES_GENERATION_IN_PROGRESS`（Redis 鎖，TTL 60 秒、持續續期），LLM 失敗回 424`LLM_MATERIAL_UNAVAILABLE` |
 | POST | `/audio/lemma/:cardId` | ✅ | 確保單字音檔存在並回傳 `audioUrl`，必要時合成 |

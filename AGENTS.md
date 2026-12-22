@@ -138,6 +138,7 @@ pnpm monorepo：`app/`（Vue 3 SPA）+ `server/`（Fastify API + BullMQ worker�
 - **Schema 守門**：後端所有路由必有 Zod schema；改 schema 務必確認 `/docs`（Swagger）仍能正確序列化。
 - **秘密使用**：`LLM_API_KEY`、`JWT_*_SECRET`、`GOOGLE_CLIENT_ID` 一律以 env 讀取（經 `config/env.config.ts` 校驗）；範例 / 文件一律使用 `change-me-*` 占位。
 - **發版 PR（`dev` → `master`）**：描述會在合併後**原文發成 Release**（見 README「自動發版」）。含 `feat` / `fix` / `perf` 時，描述只寫版本說明（中英雙語，格式依 `release-notes-from-commit` skill），不放測試紀錄、風險檢查等一般 PR 段落；之後 `dev` 再加東西要同步更新描述。不手動改版號、不打 tag。
+- **commit type 決定版號**：`feat` 升中版號，`fix` / `perf` 升小版號（見 README「自動發版」）。commit 前先對照目標版號（通常看分支名稱）；改動的性質與目標版號衝突時，先問使用者，不為了版號自行改標 type。
 - **時區**：FSRS 排程與每日卡組以使用者 `timezone` 為準，Managed LLM 安全閥使用 Redis 的 UTC 日界；新增時區相關邏輯請使用 `Intl.DateTimeFormat` 或既有的工具函式，勿用裸 `new Date()` 做日界。
 - **多母語**：生成或顯示翻譯時必經 `CardTranslation` / `ExampleSentenceTranslation` 按使用者 `nativeLanguageCode` 挑選（目前固定 `zh-TW`），不可假設 `en`。
 

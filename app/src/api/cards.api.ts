@@ -10,6 +10,11 @@ export async function getDue(config?: ApiRequestConfig): Promise<CardDto[]> {
   return (await axios.get<CardDto[]>('/cards/due', config)).data
 }
 
+export async function getDueCount(config?: ApiRequestConfig): Promise<number> {
+  const axios = useAxios()
+  return (await axios.get<{ total: number }>('/cards/due/count', config)).data.total
+}
+
 export async function ensureExamples(cardId: string): Promise<CardDto> {
   const axios = useAxios()
   // Slow enough to outlive the page that asked; the cards store reports the failures.
