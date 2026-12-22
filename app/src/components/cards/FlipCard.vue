@@ -81,7 +81,7 @@ defineExpose({
             />
           </div>
           <p v-if="card.partOfSpeech" class="mt-2 text-xs uppercase tracking-wider text-ink-muted">
-            {{ card.partOfSpeech.toLowerCase() }}
+            {{ t(`partOfSpeech.${card.partOfSpeech.toLowerCase()}`) }}
           </p>
           <p class="mt-6 text-sm text-ink-muted">{{ t('flipCard.flipHint') }}</p>
         </div>

@@ -320,7 +320,7 @@ describe('Dashboard page generation', () => {
       mocks.getStatus.mockResolvedValueOnce({ ...before, lastError: 'NO_NEW_WORDS:' })
       await poll()
 
-      expect(confirm.mock.calls[0]![0]).toContain("didn't suggest any usable new words")
+      expect(confirm.mock.calls[0]![0]).toContain('No usable new words were found')
       expect(mocks.generateMore).toHaveBeenCalledTimes(2)
       expect(mocks.generateMore).toHaveBeenLastCalledWith(5, false)
     })
@@ -363,10 +363,11 @@ describe('Dashboard page generation', () => {
       ['disabled language', httpError(400, 'TARGET_LANGUAGE_DISABLED'), 'no longer available'],
       [
         'other status',
-        httpError(409, 'TOP_UP_LIMIT'),
+        httpError(409, 'GENERATION_CONTEXT_CHANGED'),
         'Extra learning material is temporarily unavailable.',
       ],
       ['unexpected', new Error('oops'), 'Extra learning material is temporarily unavailable.'],
+      ['top-up limit', httpError(409, 'TOP_UP_LIMIT'), 'No top-ups left today. Your deck has 5'],
     ])('explains a %s failure without refreshing', async (_name, error, message) => {
       mocks.generateMore.mockRejectedValue(error)
       const wrapper = await mountDashboard(before)
