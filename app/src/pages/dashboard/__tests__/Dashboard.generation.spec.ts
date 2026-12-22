@@ -19,10 +19,13 @@ vi.mock('@/api/generation.api', () => ({
   generateMore: mocks.generateMore,
   generateToday: mocks.generateToday,
 }))
-vi.mock('@/api/cards.api', () => ({ getDue: mocks.getDue, getToday: mocks.getToday }))
+vi.mock('@/api/cards.api', () => ({
+  getDue: mocks.getDue,
+  getToday: mocks.getToday,
+}))
 vi.mock('@/api/settings.api', () => ({ getSettings: mocks.getSettings }))
 
-import DashboardPage from '../DashboardPage.vue'
+import DashboardPage from '../Dashboard.vue'
 
 const POLL_INTERVAL_MS = 1500
 const POLL_MAX_ATTEMPTS = 10
@@ -91,7 +94,7 @@ const MORE = 'Generate 5 more'
 
 enableAutoUnmount(afterEach)
 
-describe('DashboardPage generation', () => {
+describe('Dashboard page generation', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.resetAllMocks()

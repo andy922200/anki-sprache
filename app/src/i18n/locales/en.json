@@ -69,6 +69,7 @@
     "shortfallLimitReached": "No top-ups left today. Your deck has {got} new words. You can request new words again tomorrow.",
     "levelHint": "Your last few decks came up short — you may have covered most common words at this level. Consider raising your CEFR level in Settings.",
     "levelHintAction": "Open Settings",
+    "loadFailed": "Couldn't load today's data.",
     "timezoneHint": {
       "message": "Your timezone is still UTC, but this browser is in {zone}. Your account timezone determines which cards belong to today.",
       "accept": "Use this timezone",

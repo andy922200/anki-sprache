@@ -10,7 +10,7 @@ import { useUiStore, type ToastKind } from '@/stores/ui.store'
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
-import DashboardPage from '../DashboardPage.vue'
+import DashboardPage from '../Dashboard.vue'
 
 type Failure = 429 | 500 | 'network'
 
@@ -77,7 +77,7 @@ const errorToasts = () =>
 
 enableAutoUnmount(afterEach)
 
-describe('DashboardPage generation error toasts', () => {
+describe('Dashboard page generation error toasts', () => {
   const originalAdapter = useAxios().defaults.adapter
 
   beforeEach(() => {
