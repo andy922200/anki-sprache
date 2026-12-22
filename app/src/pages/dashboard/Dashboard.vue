@@ -4,6 +4,10 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import AppCard from '@/components/common/AppCard.vue'
 import AppButton from '@/components/common/AppButton.vue'
+import DashboardSpinner from '@/pages/dashboard/components/DashboardSpinner.vue'
+import TodayDeck from '@/pages/dashboard/components/TodayDeck.vue'
+import TodayGenerate from '@/pages/dashboard/components/TodayGenerate.vue'
+import TodayLoadFailed from '@/pages/dashboard/components/TodayLoadFailed.vue'
 import type { ApiRequestConfig } from '@/composables/useAxios'
 import { useDailyGeneration } from '@/composables/useDailyGeneration'
 import { useTimezoneHint } from '@/composables/useTimezoneHint'
@@ -14,6 +18,8 @@ import * as generationApi from '@/api/generation.api'
 import * as cardsApi from '@/api/cards.api'
 import type { GenerationStatusDto, CardDto } from '@/types/domain'
 
+defineOptions({ name: 'Dashboard' })
+
 const auth = useAuthStore()
 const settings = useSettingsStore()
 const router = useRouter()
@@ -21,34 +27,38 @@ const { t } = useI18n()
 
 const status = ref<GenerationStatusDto | null>(null)
 const dueCards = ref<CardDto[]>([])
+// Everything that is due, including what does not fit in one session; null when unknown.
+const dueTotal = ref<number | null>(null)
 const practiceCount = ref(0)
+const loadFailed = ref(false)
+
+enum DashboardView {
+  LOADING = 'LOADING',
+  LOAD_FAILED = 'LOAD_FAILED',
+  GENERATE = 'GENERATE',
+  DECK = 'DECK',
+}
+
+// Until the server has answered, nothing about today may be assumed.
+const view = computed<DashboardView>(() => {
+  if (loadFailed.value) return DashboardView.LOAD_FAILED
+  if (!status.value) return DashboardView.LOADING
+  return status.value.done ? DashboardView.DECK : DashboardView.GENERATE
+})
 
 const dailyNewCount = computed<number>(() => settings.settings?.dailyNewCount ?? 5)
 const dueCount = computed<number>(() => dueCards.value.length)
+const dueSummary = computed<string>(() => {
+  const count = dueCount.value
+  const total = dueTotal.value
+  if (total !== null && total > count) return t('dashboard.cardsReadyOfTotal', { total, count })
+  return t('dashboard.cardsReady', count, { named: { count } })
+})
 // dueCount is capped at maxDueCards, so a daily target above the cap would
 // otherwise look permanently "low".
 const topUpTarget = computed<number>(() =>
   Math.min(dailyNewCount.value, settings.settings?.maxDueCards ?? dailyNewCount.value),
 )
-// Deck size can fall short of the daily target (LLM couldn't fill it); once
-// "top up" pushes it past the target a plain count reads better than "7 / 5".
-const deckSummary = computed<string>(() => {
-  const count = status.value?.cardIds.length ?? 0
-  const target = dailyNewCount.value
-  const provider = status.value?.provider
-  const short = count < target
-  if (provider) {
-    return t(
-      short ? 'dashboard.deckSummaryShortWithProvider' : 'dashboard.deckSummaryWithProvider',
-      {
-        count,
-        target,
-        provider,
-      },
-    )
-  }
-  return t(short ? 'dashboard.deckSummaryShort' : 'dashboard.deckSummary', { count, target })
-})
 interface PreviewItem {
   id: string
   articlePrefix: string
@@ -73,18 +83,28 @@ const showTopUp = computed<boolean>(
     !!status.value?.done && status.value.cardIds.length > 0 && dueCount.value < topUpTarget.value,
 )
 const topUpCount = computed<number>(() => Math.max(1, topUpTarget.value - dueCount.value))
-const shortfallCount = computed<number>(() =>
-  Math.max(0, dailyNewCount.value - (status.value?.cardIds.length ?? 0)),
-)
-
 const languageUnavailable = computed<boolean>(() => status.value?.targetLanguageEnabled === false)
 
 const cannotGenerate = computed<boolean>(() => languageUnavailable.value)
 
+// Only adds detail to a sentence: the page must still load against an API without it.
+async function fetchDueTotal(): Promise<number | null> {
+  try {
+    return await cardsApi.getDueCount({ skipErrorToast: true })
+  } catch {
+    return null
+  }
+}
+
 async function refresh(config?: ApiRequestConfig) {
-  const [s, due] = await Promise.all([generationApi.getStatus(config), cardsApi.getDue(config)])
+  const [s, due, total] = await Promise.all([
+    generationApi.getStatus(config),
+    cardsApi.getDue(config),
+    fetchDueTotal(),
+  ])
   status.value = s
   dueCards.value = due
+  dueTotal.value = total
   // The practice button only shows once nothing is due; its count is today's whole session.
   practiceCount.value = due.length === 0 ? (await cardsApi.getToday(config)).length : 0
 }
@@ -105,10 +125,18 @@ async function acceptTimezone() {
   if (await acceptSuggestedTimezone()) await refresh()
 }
 
-onMounted(async () => {
-  await settings.load()
-  await refresh()
-})
+async function load() {
+  loadFailed.value = false
+  try {
+    await settings.load()
+    await refresh()
+  } catch {
+    // The request error has already been toasted by the axios interceptor.
+    loadFailed.value = true
+  }
+}
+
+onMounted(load)
 
 function onStart(mode: 'FLIP' | 'MULTIPLE_CHOICE') {
   const modeParam = mode === 'MULTIPLE_CHOICE' ? 'choice' : 'flip'
@@ -186,60 +214,41 @@ function onPractice() {
       </div>
     </AppCard>
 
-    <AppCard v-if="!status?.done" class="mb-6">
-      <div class="flex flex-col items-start gap-3 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h2 class="text-lg font-semibold">
-            {{ t('dashboard.todayWords', { count: settings.settings?.dailyNewCount ?? 5 }) }}
-          </h2>
-          <p class="text-sm text-ink-muted">{{ t('dashboard.generatePrompt') }}</p>
-        </div>
-        <AppButton :disabled="cannotGenerate || busy" @click="generate(false)">
-          {{ t('dashboard.generateBtn') }}
-        </AppButton>
-      </div>
-    </AppCard>
-
-    <AppCard v-else class="mb-6">
-      <div class="flex flex-col items-start gap-3 md:flex-row md:items-start md:justify-between">
-        <div class="flex-1">
-          <h2 class="text-lg font-semibold">{{ t('dashboard.todayDeck') }}</h2>
-          <p class="mt-1 text-sm text-ink-muted">
-            {{ deckSummary }}
-          </p>
-        </div>
-        <div class="flex flex-wrap gap-2">
-          <AppButton
-            v-if="status.deckVersion && shortfallCount > 0"
-            variant="secondary"
-            size="sm"
-            :disabled="cannotGenerate || busy || status.topUpsLeft === 0"
-            @click="generateMore(shortfallCount, true)"
-          >
-            {{ t('dashboard.fillShortfall', { count: shortfallCount }) }}
-          </AppButton>
-          <AppButton
-            variant="secondary"
-            size="sm"
-            :disabled="cannotGenerate || busy"
-            @click="generate(true)"
-          >
-            {{ t('dashboard.regenerate') }}
-          </AppButton>
-        </div>
-      </div>
-    </AppCard>
-
     <AppCard class="mb-6">
+      <DashboardSpinner v-if="view === DashboardView.LOADING" class="min-h-14" />
+      <TodayLoadFailed v-if="view === DashboardView.LOAD_FAILED" :retry="load" />
+      <TodayGenerate
+        v-if="view === DashboardView.GENERATE"
+        :daily-new-count="dailyNewCount"
+        :disabled="cannotGenerate || busy"
+        :generate="() => generate(false)"
+      />
+      <TodayDeck
+        v-if="view === DashboardView.DECK && status"
+        :status="status"
+        :daily-new-count="dailyNewCount"
+        :disabled="cannotGenerate || busy"
+        :regenerate="() => generate(true)"
+        :fill-shortfall="(count) => generateMore(count, true)"
+      />
+    </AppCard>
+
+    <AppCard v-if="view !== DashboardView.LOAD_FAILED" class="mb-6">
       <h2 class="text-lg font-semibold">{{ t('dashboard.dueNow') }}</h2>
-      <p class="mt-1 text-sm text-ink-muted">
-        {{ t('dashboard.cardsReady', dueCount, { named: { count: dueCount } }) }}
+      <DashboardSpinner v-if="view === DashboardView.LOADING" class="mt-4" />
+      <p v-else class="mt-1 text-sm text-ink-muted">
+        {{ dueSummary }}
       </p>
-      <div v-if="dueCount > 0" class="mt-4 flex flex-wrap gap-2">
-        <AppButton @click="onStart('FLIP')">{{ t('dashboard.startFlip') }}</AppButton>
-        <AppButton variant="secondary" @click="onStart('MULTIPLE_CHOICE')">
-          {{ t('dashboard.multipleChoice') }}
-        </AppButton>
+      <div v-if="dueCount > 0" class="mt-4">
+        <p id="review-mode-label" class="mb-2 text-sm font-medium">
+          {{ t('dashboard.chooseMode') }}
+        </p>
+        <div class="flex flex-wrap gap-2" role="group" aria-labelledby="review-mode-label">
+          <AppButton @click="onStart('FLIP')">{{ t('dashboard.startFlip') }}</AppButton>
+          <AppButton variant="secondary" @click="onStart('MULTIPLE_CHOICE')">
+            {{ t('dashboard.multipleChoice') }}
+          </AppButton>
+        </div>
       </div>
       <div v-if="showTopUp" class="mt-4">
         <p class="mb-3 text-sm text-ink-muted">

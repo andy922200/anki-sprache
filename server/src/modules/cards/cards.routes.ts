@@ -193,6 +193,31 @@ export const cardsRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   )
 
+  // `/due` stops at maxDueCards, so the size of the backlog has to be asked for separately.
+  app.get(
+    '/due/count',
+    {
+      schema: {
+        response: { 200: z.object({ total: z.number().int() }) },
+      },
+    },
+    async (req) => {
+      const userId = req.user!.userId
+      const { targetLanguageCode } = await app.prisma.userSettings.findUniqueOrThrow({
+        where: { userId },
+        select: { targetLanguageCode: true },
+      })
+      const total = await app.prisma.userCardState.count({
+        where: {
+          userId,
+          due: { lte: new Date() },
+          card: { is: { languageCode: targetLanguageCode } },
+        },
+      })
+      return { total }
+    },
+  )
+
   app.get(
     '/:id',
     {
