@@ -17,7 +17,7 @@
     "logout": "Logout"
   },
   "login": {
-    "subtitle": "Spaced-repetition language learning with FSRS and your own LLM key.",
+    "subtitle": "Spaced-repetition language learning with FSRS.",
     "signingIn": "Signing in…",
     "failed": "Sign-in failed",
     "scriptNotLoaded": "Google login script not loaded"
@@ -56,10 +56,8 @@
     "fillShortfall": "Fill {count} missing words",
     "retainedDeck": "The existing deck is still available.",
     "generationStatusError": "Generation failed ({status}): {message}",
-    "pickProvider": "Pick a preferred LLM provider in Settings first",
     "languageUnavailable": "This language is no longer available, so new words can't be generated. Your existing cards can still be reviewed.",
     "languageUnavailableAction": "Choose another language",
-    "addKey": "Add your API key in Settings → API keys",
     "caughtUp": "🎉 You're caught up. Want extra practice?",
     "practiceAgain": "Practice today's words ({count})",
     "generateMore": "Generate {count} more",

@@ -17,7 +17,7 @@
     "logout": "登出"
   },
   "login": {
-    "subtitle": "使用 FSRS 與你自己的 LLM API Key 進行間隔複習語言學習",
+    "subtitle": "使用 FSRS 進行間隔複習語言學習",
     "signingIn": "登入中…",
     "failed": "登入失敗",
     "scriptNotLoaded": "Google 登入指令碼未載入"
@@ -56,10 +56,8 @@
     "fillShortfall": "補足 {count} 個新字",
     "retainedDeck": "已保留原有卡組。",
     "generationStatusError": "產生失敗 ({status})：{message}",
-    "pickProvider": "請先到設定中挑選偏好的 LLM 提供者",
     "languageUnavailable": "此語言目前已不開放，無法再產生新單字，但既有的卡片仍可繼續複習。",
     "languageUnavailableAction": "選擇其他語言",
-    "addKey": "請到「設定 → API 金鑰」加入你的 API Key",
     "caughtUp": "🎉 今日已完成。想多練習嗎？",
     "practiceAgain": "重新練習今日單字（{count}）",
     "generateMore": "追加 {count} 個新字",
