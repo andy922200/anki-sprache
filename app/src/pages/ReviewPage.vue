@@ -109,6 +109,11 @@ async function retry() {
 
 function onKey(e: KeyboardEvent) {
   if (e.repeat || blocked.value) return
+  // A focused card or button handles these keys itself.
+  if ((e.key === ' ' || e.key === 'Enter') && e.target === document.body) {
+    e.preventDefault()
+    flipCardRef.value?.toggle()
+  }
   if (activeMode.value === 'FLIP' || lastChoiceCorrect.value !== null) {
     if (e.key === '1') rate('AGAIN')
     if (e.key === '2') rate('HARD')
@@ -122,7 +127,7 @@ function onKey(e: KeyboardEvent) {
 
 // A card without a translation would show up as a blank option.
 const distractors = computed(() =>
-  cards.queue.filter((c) => c.id !== cards.CURRENT?.id && c.translation).slice(0, 8),
+  cards.queue.filter((c) => c.id !== cards.CURRENT?.id && c.translation),
 )
 const activeMode = computed<ReviewMode>(() =>
   isChoice.value && cards.CURRENT?.translation && distractors.value.length >= DISTRACTOR_COUNT
