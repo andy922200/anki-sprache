@@ -320,7 +320,7 @@ describe('Dashboard page generation', () => {
       mocks.getStatus.mockResolvedValueOnce({ ...before, lastError: 'NO_NEW_WORDS:' })
       await poll()
 
-      expect(confirm.mock.calls[0]![0]).toContain("didn't suggest any usable new words")
+      expect(confirm.mock.calls[0]![0]).toContain('No usable new words were found')
       expect(mocks.generateMore).toHaveBeenCalledTimes(2)
       expect(mocks.generateMore).toHaveBeenLastCalledWith(5, false)
     })

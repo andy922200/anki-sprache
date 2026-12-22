@@ -62,7 +62,7 @@ describe('ReviewPage queue loading', () => {
 
     const wrapper = await openReview()
 
-    expect(wrapper.text()).not.toContain('All done')
+    expect(wrapper.text()).not.toContain('Round complete')
     expect(wrapper.text()).toContain('Loading')
   })
 
@@ -71,7 +71,7 @@ describe('ReviewPage queue loading', () => {
 
     const wrapper = await openReview()
 
-    expect(wrapper.text()).not.toContain('All done')
+    expect(wrapper.text()).not.toContain('Round complete')
     expect(wrapper.find('[role="alert"]').text()).toContain('Failed to load cards')
     expect(retryButton(wrapper)).toBeDefined()
   })
@@ -98,6 +98,6 @@ describe('ReviewPage queue loading', () => {
 
     const wrapper = await openReview()
 
-    expect(wrapper.text()).toContain('All done')
+    expect(wrapper.text()).toContain('Round complete')
   })
 })

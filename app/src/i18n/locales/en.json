@@ -2,16 +2,12 @@
   "common": {
     "save": "Save",
     "saving": "Saving…",
-    "cancel": "Cancel",
     "close": "Close",
     "loading": "Loading",
     "retry": "Retry"
   },
-  "app": {
-    "title": "Anki-Sprache"
-  },
   "header": {
-    "today": "Today",
+    "today": "Home",
     "logbook": "Logbook",
     "settings": "Settings",
     "logout": "Logout"
@@ -25,17 +21,15 @@
   "dashboard": {
     "greeting": "Hi {name} 👋",
     "defaultName": "learner",
-    "target": "Target",
-    "level": "Level",
-    "dailyNew": "Daily new",
+    "target": "Target: ",
+    "level": "Level: ",
+    "dailyNew": "Daily new: ",
     "todayWords": "Today's goal: {count} new words",
     "generatePrompt": "Generate a fresh batch for today.",
     "generateBtn": "Generate today's words",
     "todayDeck": "Today's deck",
     "deckSummary": "{count} words generated",
-    "deckSummaryWithProvider": "{count} words generated via {provider}.",
     "deckSummaryShort": "{count} / {target} words generated",
-    "deckSummaryShortWithProvider": "{count} / {target} words generated via {provider}.",
     "regenerate": "Regenerate",
     "regenerateConfirm": "Regenerate today's {count} words?\n\nCards you haven't reviewed yet are replaced once the new words are ready. If generation fails, your current deck stays as it is. Cards you've already rated always stay.",
     "dueNow": "Due now",
@@ -48,23 +42,20 @@
     "preview": "Preview",
     "deckAlreadySet": "Today's deck is already set",
     "generated": "Generated {count} new words",
-    "generationFailed": "Generation failed: {error}",
-    "generationTooSlow": "Generation is taking longer than expected — check worker logs",
     "generationStillRunning": "Still generating in the background — refresh the page shortly to see results",
     "generationAlreadyInProgress": "A generation job was already in progress. Check today's deck for updates.",
     "partialUnavailable": "Added {count} words. The remaining material is temporarily unavailable.",
     "fillShortfall": "Fill {count} missing words",
     "retainedDeck": "The existing deck is still available.",
-    "generationStatusError": "Generation failed ({status}): {message}",
     "languageUnavailable": "This language is no longer available, so new words can't be generated. Your existing cards can still be reviewed.",
     "languageUnavailableAction": "Choose another language",
     "caughtUp": "🎉 You're caught up. Want extra practice?",
     "practiceAgain": "Practice today's words ({count})",
     "generateMore": "Generate {count} more",
     "generateMoreQueued": "Generating more words…",
-    "noNewWordsRetry": "The LLM only suggested words you already have: {words}\n\nTry again?",
-    "noNewWordsEmptyRetry": "The LLM didn't suggest any usable new words.\n\nTry again?",
-    "shortfallRetry": "Only {got} of {target} new words this time.\nThe LLM also suggested words you already have: {words}\n\nTry again to fill the rest? ({left} left today)",
+    "noNewWordsRetry": "You already have all the words found this time: {words}\n\nTry again?",
+    "noNewWordsEmptyRetry": "No usable new words were found this time.\n\nTry again?",
+    "shortfallRetry": "Only {got} of {target} new words this time.\nYou already have the other words found: {words}\n\nTry again to fill the rest? ({left} left today)",
     "shortfallEmptyRetry": "Only {got} of {target} new words this time.\n\nTry again to fill the rest? ({left} left today)",
     "shortfallLimitReached": "No top-ups left today. Your deck has {got} new words. You can request new words again tomorrow.",
     "levelHint": "Your last few decks came up short — you may have covered most common words at this level. Consider raising your CEFR level in Settings.",
@@ -80,15 +71,14 @@
   },
   "review": {
     "remaining": "{count} remaining",
-    "allDone": "🎉 All done for now!",
-    "comeBack": "Come back later for the next wave.",
-    "backDashboard": "Back to dashboard",
+    "allDone": "🎉 Round complete!",
+    "comeBack": "Check the home page for more cards due.",
+    "backDashboard": "Back to home",
     "loadFailed": "Failed to load cards",
     "saveFailed": "Failed to save review",
     "practiceBadge": "Practice mode (no progress saved)",
     "retry": "Retry",
     "skipCard": "Skip card",
-    "goSettings": "Go to settings",
     "preparing": "Preparing example sentences…"
   },
   "flipCard": {
@@ -118,8 +108,8 @@
     "empty": "No reviews yet.",
     "loadFailed": "Failed to load logbook",
     "loadMore": "Load more",
-    "modeFlip": "flip",
-    "modeChoice": "choice"
+    "modeFlip": "Flip cards",
+    "modeChoice": "Multiple choice"
   },
   "settings": {
     "title": "Settings",
@@ -130,16 +120,14 @@
     "learning": "Learning",
     "languageUnavailable": "(unavailable)",
     "targetLanguage": "Target language",
-    "nativeLanguage": "Native language",
     "cefrLevel": "CEFR level",
     "dailyNewCount": "Daily new words",
-    "preferences": "Preferences",
     "theme": "Theme",
     "uiLanguage": "Interface language",
     "saved": "Settings saved",
     "saveFailed": "Failed to save settings",
     "maxDueCards": "Max cards per review session",
-    "maxDueCardsHint": "Upper limit of due cards loaded into one review queue (1–200)."
+    "maxDueCardsHint": "Maximum cards per review session (1–200)."
   },
   "generation": {
     "generating": "Generating today's words…",
@@ -164,7 +152,7 @@
   "notFound": {
     "title": "404",
     "message": "Page not found",
-    "goHome": "Go home"
+    "goHome": "Back to home"
   },
   "errors": {
     "sessionCheckFailed": "We couldn't check your sign-in. Check your connection and try again.",
@@ -172,9 +160,20 @@
     "tooManyRequestsRetry": "Too many requests — try again in about {minutes} min",
     "serverError": "Server error, please try again",
     "networkError": "Network error",
-    "unknown": "unknown error",
-    "llmRateLimited": "Your LLM provider is rate limiting requests (429). Wait a moment and retry.",
+    "llmRateLimited": "Too many requests for example sentences right now. Please try again shortly.",
     "materialUnavailable": "Extra learning material is temporarily unavailable.",
     "examplesInProgress": "Example sentences are still being generated — retry in a moment."
+  },
+  "partOfSpeech": {
+    "noun": "noun",
+    "verb": "verb",
+    "adjective": "adjective",
+    "adverb": "adverb",
+    "pronoun": "pronoun",
+    "preposition": "preposition",
+    "conjunction": "conjunction",
+    "article": "article",
+    "interjection": "interjection",
+    "numeral": "numeral"
   }
 }

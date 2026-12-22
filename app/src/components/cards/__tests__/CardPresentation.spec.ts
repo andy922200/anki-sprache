@@ -51,7 +51,7 @@ describe('Card presentation without IPA', () => {
     await wrapper.setProps({ card: { ...card, ipa: null } })
     expect(wrapper.html()).toBe(html)
     expect(wrapper.text()).toContain('escola')
-    expect(wrapper.text()).toContain('noun')
+    expect(wrapper.text()).toContain('名詞')
 
     await wrapper.get('button').trigger('click')
     await flushPromises()
