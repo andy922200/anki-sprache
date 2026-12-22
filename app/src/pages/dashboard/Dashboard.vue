@@ -239,11 +239,16 @@ function onPractice() {
       <p v-else class="mt-1 text-sm text-ink-muted">
         {{ dueSummary }}
       </p>
-      <div v-if="dueCount > 0" class="mt-4 flex flex-wrap gap-2">
-        <AppButton @click="onStart('FLIP')">{{ t('dashboard.startFlip') }}</AppButton>
-        <AppButton variant="secondary" @click="onStart('MULTIPLE_CHOICE')">
-          {{ t('dashboard.multipleChoice') }}
-        </AppButton>
+      <div v-if="dueCount > 0" class="mt-4">
+        <p id="review-mode-label" class="mb-2 text-sm font-medium">
+          {{ t('dashboard.chooseMode') }}
+        </p>
+        <div class="flex flex-wrap gap-2" role="group" aria-labelledby="review-mode-label">
+          <AppButton @click="onStart('FLIP')">{{ t('dashboard.startFlip') }}</AppButton>
+          <AppButton variant="secondary" @click="onStart('MULTIPLE_CHOICE')">
+            {{ t('dashboard.multipleChoice') }}
+          </AppButton>
+        </div>
       </div>
       <div v-if="showTopUp" class="mt-4">
         <p class="mb-3 text-sm text-ink-muted">

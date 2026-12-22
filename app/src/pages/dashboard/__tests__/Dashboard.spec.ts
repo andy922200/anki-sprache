@@ -141,7 +141,21 @@ describe('Dashboard page', () => {
       await flushPromises()
 
       expect(wrapper.find('[role="alert"]').exists()).toBe(false)
-      expect(findButton(wrapper, 'Start flip review')).toBeDefined()
+      expect(findButton(wrapper, 'Flip cards')).toBeDefined()
+    })
+  })
+
+  describe('review mode buttons', () => {
+    it('groups the two modes under one heading', async () => {
+      const wrapper = await mountDashboard({ due: [card('a')] })
+
+      const group = wrapper.get('[role="group"]')
+      const heading = wrapper.get(`#${group.attributes('aria-labelledby')}`)
+      expect(heading.text()).toBe('Choose how to review')
+      expect(group.findAll('button').map((b) => b.text())).toEqual([
+        'Flip cards',
+        'Multiple choice',
+      ])
     })
   })
 
