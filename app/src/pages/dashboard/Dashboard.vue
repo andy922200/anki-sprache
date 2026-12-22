@@ -27,6 +27,8 @@ const { t } = useI18n()
 
 const status = ref<GenerationStatusDto | null>(null)
 const dueCards = ref<CardDto[]>([])
+// Everything that is due, including what does not fit in one session; null when unknown.
+const dueTotal = ref<number | null>(null)
 const practiceCount = ref(0)
 const loadFailed = ref(false)
 
@@ -46,6 +48,12 @@ const view = computed<DashboardView>(() => {
 
 const dailyNewCount = computed<number>(() => settings.settings?.dailyNewCount ?? 5)
 const dueCount = computed<number>(() => dueCards.value.length)
+const dueSummary = computed<string>(() => {
+  const count = dueCount.value
+  const total = dueTotal.value
+  if (total !== null && total > count) return t('dashboard.cardsReadyOfTotal', { total, count })
+  return t('dashboard.cardsReady', count, { named: { count } })
+})
 // dueCount is capped at maxDueCards, so a daily target above the cap would
 // otherwise look permanently "low".
 const topUpTarget = computed<number>(() =>
@@ -79,10 +87,24 @@ const languageUnavailable = computed<boolean>(() => status.value?.targetLanguage
 
 const cannotGenerate = computed<boolean>(() => languageUnavailable.value)
 
+// Only adds detail to a sentence: the page must still load against an API without it.
+async function fetchDueTotal(): Promise<number | null> {
+  try {
+    return await cardsApi.getDueCount({ skipErrorToast: true })
+  } catch {
+    return null
+  }
+}
+
 async function refresh(config?: ApiRequestConfig) {
-  const [s, due] = await Promise.all([generationApi.getStatus(config), cardsApi.getDue(config)])
+  const [s, due, total] = await Promise.all([
+    generationApi.getStatus(config),
+    cardsApi.getDue(config),
+    fetchDueTotal(),
+  ])
   status.value = s
   dueCards.value = due
+  dueTotal.value = total
   // The practice button only shows once nothing is due; its count is today's whole session.
   practiceCount.value = due.length === 0 ? (await cardsApi.getToday(config)).length : 0
 }
@@ -215,7 +237,7 @@ function onPractice() {
       <h2 class="text-lg font-semibold">{{ t('dashboard.dueNow') }}</h2>
       <DashboardSpinner v-if="view === DashboardView.LOADING" class="mt-4" />
       <p v-else class="mt-1 text-sm text-ink-muted">
-        {{ t('dashboard.cardsReady', dueCount, { named: { count: dueCount } }) }}
+        {{ dueSummary }}
       </p>
       <div v-if="dueCount > 0" class="mt-4 flex flex-wrap gap-2">
         <AppButton @click="onStart('FLIP')">{{ t('dashboard.startFlip') }}</AppButton>

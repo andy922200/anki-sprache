@@ -40,6 +40,7 @@
     "regenerateConfirm": "Regenerate today's {count} words?\n\nCards you haven't reviewed yet are replaced once the new words are ready. If generation fails, your current deck stays as it is. Cards you've already rated always stay.",
     "dueNow": "Due now",
     "cardsReady": "{count} card ready | {count} cards ready",
+    "cardsReadyOfTotal": "{total} cards due, {count} in this session",
     "runningLow": "{count} due, below your daily target of {target}",
     "startFlip": "Start flip review",
     "multipleChoice": "Multiple choice",

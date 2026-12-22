@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   getStatus: vi.fn(),
   generateMore: vi.fn(),
   getDue: vi.fn(),
+  getDueCount: vi.fn(),
   getToday: vi.fn(),
   getSettings: vi.fn(),
   patchMe: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock('@/api/generation.api', () => ({
 }))
 vi.mock('@/api/cards.api', () => ({
   getDue: mocks.getDue,
+  getDueCount: mocks.getDueCount,
   getToday: mocks.getToday,
 }))
 vi.mock('@/api/settings.api', () => ({ getSettings: mocks.getSettings }))
@@ -140,6 +142,37 @@ describe('Dashboard page', () => {
 
       expect(wrapper.find('[role="alert"]').exists()).toBe(false)
       expect(findButton(wrapper, 'Start flip review')).toBeDefined()
+    })
+  })
+
+  describe('due summary', () => {
+    const due = [card('a'), card('b')]
+
+    it('shows the whole backlog next to the size of this session', async () => {
+      mocks.getDueCount.mockResolvedValue(37)
+
+      const wrapper = await mountDashboard({ due })
+
+      expect(wrapper.text()).toContain('37 cards due, 2 in this session')
+    })
+
+    it('shows one number when the session holds everything that is due', async () => {
+      mocks.getDueCount.mockResolvedValue(2)
+
+      const wrapper = await mountDashboard({ due })
+
+      expect(wrapper.text()).toContain('2 cards ready')
+      expect(wrapper.text()).not.toContain('in this session')
+    })
+
+    // The web page and the API are deployed separately.
+    it('still loads when the server cannot tell the total', async () => {
+      mocks.getDueCount.mockRejectedValue(new Error('404'))
+
+      const wrapper = await mountDashboard({ due })
+
+      expect(wrapper.text()).toContain('2 cards ready')
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     })
   })
 

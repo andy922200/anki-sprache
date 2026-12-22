@@ -40,6 +40,7 @@
     "regenerateConfirm": "重新產生今日 {count} 個單字？\n\n新單字產生成功後，才會換掉尚未複習的卡片；若產生失敗，目前的牌組不受影響。已評分過的卡片一律保留。",
     "dueNow": "待複習",
     "cardsReady": "{count} 張卡片待複習",
+    "cardsReadyOfTotal": "共 {total} 張待複習，本次複習 {count} 張",
     "runningLow": "目前 {count} 張，未達每日 {target} 張",
     "startFlip": "開始翻牌複習",
     "multipleChoice": "選擇題",

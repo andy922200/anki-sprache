@@ -21,6 +21,7 @@ vi.mock('@/api/generation.api', () => ({
 }))
 vi.mock('@/api/cards.api', () => ({
   getDue: mocks.getDue,
+  getDueCount: vi.fn().mockResolvedValue(0),
   getToday: mocks.getToday,
 }))
 vi.mock('@/api/settings.api', () => ({ getSettings: mocks.getSettings }))
